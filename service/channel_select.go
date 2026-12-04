@@ -87,6 +87,7 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 	// out and selection runs again, so traffic moves to whatever else can
 	// serve and is refused only when nothing can.
 	refused := model.ErrChannelHardRateLimited
+	breakerBusy := false
 	for attempt := 0; attempt <= model.MaxHardLimitReselects; attempt++ {
 		channel, selectGroup, err := selectRandomSatisfiedChannel(param)
 		if err != nil || channel == nil {
@@ -95,9 +96,11 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 		// UNIFYAPI-FORK: a half-open channel takes a bounded number of
 		// probes. One that lost the race for the last slot selects again;
 		// the channel is then left out, or is the only one and is used.
-		if selection := ChannelSelectionOf(param.Ctx); selection != nil && !model.AdmitChannelBreaker(channel.Id, selection.BreakerForced) {
+		if !admitSelectedChannelBreaker(param.Ctx, channel.Id) {
+			breakerBusy = true
 			continue
 		}
+		breakerBusy = false
 		switch AdmitSelectedChannel(param.Ctx, channel) {
 		case ChannelAdmitted:
 			if !channel.HardRateLimit() {
@@ -113,6 +116,10 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 		default:
 			refused = model.ErrChannelHardRateLimited
 		}
+	}
+	if breakerBusy {
+		// Not a rate limit: the caller is not told to slow down.
+		refused = model.ErrChannelBreakerBusy
 	}
 	return nil, param.TokenGroup, refused
 }

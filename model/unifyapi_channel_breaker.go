@@ -54,6 +54,11 @@ import (
 // channels and no other can serve.
 var ErrNoOtherChannel = errors.New("no other channel can serve this model")
 
+// ErrChannelBreakerBusy is returned when a selection kept choosing a
+// half-open channel whose probe slots were taken by other requests and gave
+// up. It is "no channel just now", not a rate limit.
+var ErrChannelBreakerBusy = errors.New("the channels for this model are being probed after failures")
+
 const (
 	ChannelBreakerClosed   = "closed"
 	ChannelBreakerOpen     = "open"
@@ -91,6 +96,9 @@ type ChannelSelection struct {
 	// BreakerForced: every candidate's breaker was open, so they were all
 	// kept. The chosen channel is then used whatever its state.
 	BreakerForced bool
+	// ProbeSlots: half-open channels this request holds a probe slot on and
+	// has not attempted yet.
+	ProbeSlots []int
 }
 
 type breakerBucket struct {
@@ -170,6 +178,14 @@ func SetChannelBreakerTransitionHookForTest(hook func(channelId int, from string
 	return func() { channelBreakerTransitionHook.Store(previous) }
 }
 
+var channelBreakerLogWrites sync.WaitGroup
+
+// WaitForChannelBreakerLogWrites returns once every transition row that was
+// started has been written. Tests call it before they take the database away.
+func WaitForChannelBreakerLogWrites() {
+	channelBreakerLogWrites.Wait()
+}
+
 // A transition is logged with the channel id and the counters that caused it
 // and nothing of any request.
 func recordChannelBreakerTransition(channelId int, from string, to string, reason string) {
@@ -179,7 +195,9 @@ func recordChannelBreakerTransition(channelId int, from string, to string, reaso
 	}
 	content := fmt.Sprintf("channel breaker: channel #%d %s -> %s (%s)", channelId, from, to, reason)
 	common.SysLog(content)
+	channelBreakerLogWrites.Add(1)
 	gopool.Go(func() {
+		defer channelBreakerLogWrites.Done()
 		row := &Log{
 			CreatedAt: common.GetTimestamp(),
 			Type:      LogTypeSystem,
@@ -359,28 +377,38 @@ func ReportChannelBreakerResult(channelId int, result ChannelBreakerResult) {
 }
 
 // AdmitChannelBreaker says whether a request may be sent to a channel that
-// selection chose, and takes a probe slot when the channel is half-open.
-// forced admits whatever the state: the channel is the only one that can
-// serve.
+// selection chose. See AdmitChannelBreakerProbe.
 func AdmitChannelBreaker(channelId int, forced bool) bool {
+	admitted, _ := AdmitChannelBreakerProbe(channelId, forced)
+	return admitted
+}
+
+// AdmitChannelBreakerProbe says whether a request may be sent to a channel
+// that selection chose, and takes a probe slot when the channel is half-open.
+// forced admits whatever the state: the channel is the only one that can
+// serve. tookProbe tells the caller it holds a slot, which an attempt's
+// result gives back; a request that ends without attempting the channel must
+// give it back itself with ReleaseChannelBreakerProbe.
+func AdmitChannelBreakerProbe(channelId int, forced bool) (admitted bool, tookProbe bool) {
 	if channelBreakers.tripped.Load() == 0 || !operation_setting.GetChannelBreakerConfig().Enabled {
-		return true
+		return true, false
 	}
 	now := channelBreakerNow()
 	channelBreakers.Lock()
 	b := channelBreakers.channels[channelId]
 	if b == nil {
 		channelBreakers.Unlock()
-		return true
+		return true, false
 	}
 	logTransition := b.settle(channelId, now)
-	admitted := true
+	admitted = true
 	switch b.state {
 	case ChannelBreakerOpen:
 		admitted = forced
 	case ChannelBreakerHalfOpen:
 		if b.liveProbes(now) < operation_setting.GetChannelBreakerConfig().HalfOpenProbes {
 			b.probes = append(b.probes, now)
+			tookProbe = true
 		} else {
 			admitted = forced
 		}
@@ -389,7 +417,36 @@ func AdmitChannelBreaker(channelId int, forced bool) bool {
 	if logTransition != nil {
 		logTransition()
 	}
-	return admitted
+	return admitted, tookProbe
+}
+
+// ReleaseChannelBreakerProbe gives back a probe slot that was taken for a
+// request which then never attempted the channel.
+func ReleaseChannelBreakerProbe(channelId int) {
+	channelBreakers.Lock()
+	defer channelBreakers.Unlock()
+	if b := channelBreakers.channels[channelId]; b != nil && b.state == ChannelBreakerHalfOpen && len(b.probes) > 0 {
+		b.probes = b.probes[:len(b.probes)-1]
+	}
+}
+
+// pruneChannelBreakers forgets the breaker of every channel that is no
+// longer in the cache as an enabled channel: a disabled or deleted channel
+// is not selected at all, and its record would otherwise be listed, and keep
+// selection on the locked path, for ever. Called when the channel cache is
+// rebuilt.
+func pruneChannelBreakers(cached map[int]*Channel) {
+	channelBreakers.Lock()
+	defer channelBreakers.Unlock()
+	for id, b := range channelBreakers.channels {
+		if channel, ok := cached[id]; ok && channel.Status == common.ChannelStatusEnabled {
+			continue
+		}
+		if b.state != ChannelBreakerClosed && b.state != "" {
+			channelBreakers.tripped.Add(-1)
+		}
+		delete(channelBreakers.channels, id)
+	}
 }
 
 // channelBreakerBlocksLocked reports whether selection should leave the channel

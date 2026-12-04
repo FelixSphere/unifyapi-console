@@ -10,15 +10,19 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -137,7 +141,12 @@ func TestACallerWhoLeavesDuringTheBackoffGetsNoFurtherAttempt(t *testing.T) {
 	f.send(t, slaChatBody)
 	assert.Len(t, *waits, 1)
 	assert.Zero(t, second.calls)
-	assert.Len(t, finalRows(f.rows(t)), 1, "the request still has exactly one final row")
+	final := finalRows(f.rows(t))
+	require.Len(t, final, 1, "the request still has exactly one final row")
+	assert.Equal(t, common.SLAUpstreamClientGone, final[0].SLA["upstream_kind"], "the final step sent nothing: the caller had left")
+	assert.Nil(t, final[0].SLA["upstream_status"])
+	assert.EqualValues(t, http.StatusInternalServerError, final[0].SLA["last_upstream_status"], "what the supplier answered the attempt before stays")
+	assert.Equal(t, common.SLAUpstreamHTTPError, final[0].SLA["last_upstream_kind"])
 }
 
 func TestAStatusListOfOnly5xxSendsACallers4xxStraightBack(t *testing.T) {
@@ -257,6 +266,40 @@ func TestMaskingReplacesASuppliersCredentialErrorOnlyAfterEveryChannelFailed(t *
 		assert.EqualValues(t, http.StatusTooManyRequests, final[0].Other["status_code"])
 	})
 
+	t.Run("the request left the loop by the gateway-timeout fallback", func(t *testing.T) {
+		setResilience(t, map[string]string{
+			operation_setting.OptionMaskUpstreamCredentialErrors:      "true",
+			operation_setting.OptionRetryGatewayTimeoutOnOtherChannel: "true",
+		})
+		setRetryStatusCodes(t, "401-407,409-499,500-599")
+		first := newSLAUpstream(t, slaAnswerError(http.StatusGatewayTimeout, upstream5xxBody))
+		second := newSLAUpstream(t, supplier429)
+		f := setupSLAFixture(t, first.server.URL, second.server.URL)
+
+		response := f.send(t, slaChatBody)
+		assert.Equal(t, http.StatusServiceUnavailable, response.Code, response.Body.String())
+		assert.Contains(t, response.Body.String(), `"code":"upstream_unavailable"`)
+		assert.NotContains(t, response.Body.String(), "quota")
+		assert.Equal(t, 1, second.calls)
+		final := finalRows(f.rows(t))
+		require.Len(t, final, 1)
+		assert.EqualValues(t, http.StatusServiceUnavailable, final[0].SLA["status"])
+		assert.EqualValues(t, http.StatusTooManyRequests, final[0].SLA["upstream_status"])
+	})
+
+	t.Run("a supplier's 403 is a refusal of the caller's input and passes through", func(t *testing.T) {
+		flagged := slaAnswerError(http.StatusForbidden, `{"error":{"message":"Your input was flagged by moderation","type":"moderation"}}`)
+		first, second := newSLAUpstream(t, flagged), newSLAUpstream(t, flagged)
+		f := setupSLAFixture(t, first.server.URL, second.server.URL)
+
+		response := f.send(t, slaChatBody)
+		assert.Equal(t, http.StatusForbidden, response.Code)
+		assert.Contains(t, response.Body.String(), "flagged by moderation")
+		final := finalRows(f.rows(t))
+		require.Len(t, final, 1)
+		assert.EqualValues(t, http.StatusForbidden, final[0].SLA["status"])
+	})
+
 	t.Run("a later channel serves", func(t *testing.T) {
 		first, second := newSLAUpstream(t, supplier401), newSLAUpstream(t, slaAnswerOK)
 		f := setupSLAFixture(t, first.server.URL, second.server.URL)
@@ -327,6 +370,8 @@ func useBreaker(t *testing.T, options map[string]string) *fakeClock {
 	common.MemoryCacheEnabled = true
 	model.InitChannelCache()
 	t.Cleanup(func() {
+		// Before the fixture's own cleanup takes the log database away.
+		model.WaitForChannelBreakerLogWrites()
 		restoreClock()
 		model.ResetChannelBreakers()
 	})
@@ -335,9 +380,16 @@ func useBreaker(t *testing.T, options map[string]string) *fakeClock {
 
 func lastRow(t *testing.T, f *slaFixture) slaRow {
 	t.Helper()
+	// The newest row of a request: a breaker transition's system row is
+	// written off the request's goroutine and can land after it.
 	rows := f.rows(t)
-	require.NotEmpty(t, rows)
-	return rows[len(rows)-1]
+	for i := len(rows) - 1; i >= 0; i-- {
+		if rows[i].SLA != nil {
+			return rows[i]
+		}
+	}
+	require.FailNow(t, "no request row")
+	return slaRow{}
 }
 
 func TestAChannelThatKeepsFailingIsSkippedUntilAProbeSucceeds(t *testing.T) {
@@ -445,6 +497,106 @@ func TestACallersOwn4xxDoesNotOpenTheBreaker(t *testing.T) {
 	assert.Empty(t, model.ChannelBreakerStates())
 }
 
+func TestASuppliersModerationRefusalAs403DoesNotOpenTheBreakerForEveryone(t *testing.T) {
+	flagged := newSLAUpstream(t, slaAnswerError(http.StatusForbidden, `{"error":{"message":"Your input was flagged by moderation","type":"moderation"}}`))
+	backup := newSLAUpstream(t, slaAnswerOK)
+	f := setupSLAFixture(t, flagged.server.URL, backup.server.URL)
+	useBreaker(t, map[string]string{operation_setting.OptionGroupRetryPolicy: `{"default":{"retry_times":0}}`})
+
+	for i := 0; i < 5; i++ {
+		assert.Equal(t, http.StatusForbidden, f.send(t, slaChatBody).Code)
+	}
+	assert.Equal(t, 5, flagged.calls, "one caller's flagged prompts never took the channel away from the others")
+	assert.Empty(t, model.ChannelBreakerStates())
+}
+
+func TestTheStatusesThatAreAboutOurAccountAtTheSupplier(t *testing.T) {
+	for status, ours := range map[int]bool{401: true, 402: true, 429: true, 403: false, 400: false, 404: false, 500: false} {
+		assert.Equal(t, ours, isSupplierAccountStatus(status), "status %d", status)
+	}
+}
+
+func TestARequestRefusedBeforeItsAttemptGivesTheProbeSlotBack(t *testing.T) {
+	primaryAnswer := slaAnswerError(http.StatusInternalServerError, upstream5xxBody)
+	primary := newSLAUpstream(t, func(w http.ResponseWriter, r *http.Request) { primaryAnswer(w, r) })
+	backup := newSLAUpstream(t, slaAnswerOK)
+	f := setupSLAFixture(t, primary.server.URL, backup.server.URL)
+	clock := useBreaker(t, nil)
+	for i := 0; i < 2; i++ {
+		require.Equal(t, http.StatusOK, f.send(t, slaChatBody).Code)
+	}
+	require.Equal(t, model.ChannelBreakerOpen, model.ChannelBreakerStates()[0].State)
+	primaryAnswer = slaAnswerOK
+	clock.Advance(30 * time.Second)
+
+	previousEnabled, previousPrompt, previousWords := setting.CheckSensitiveEnabled, setting.CheckSensitiveOnPromptEnabled, setting.SensitiveWords
+	setting.CheckSensitiveEnabled, setting.CheckSensitiveOnPromptEnabled = true, true
+	setting.SensitiveWords = []string{"forbiddenword"}
+	t.Cleanup(func() {
+		setting.CheckSensitiveEnabled, setting.CheckSensitiveOnPromptEnabled, setting.SensitiveWords = previousEnabled, previousPrompt, previousWords
+	})
+	// Selection hands this request the half-open primary, and the word
+	// filter then refuses it before anything is sent.
+	refused := f.send(t, `{"model":"gpt-4o","messages":[{"role":"user","content":"say forbiddenword"}]}`)
+	require.Equal(t, http.StatusBadRequest, refused.Code)
+	require.Equal(t, 2, primary.calls)
+	states := model.ChannelBreakerStates()
+	require.Equal(t, model.ChannelBreakerHalfOpen, states[0].State)
+	assert.Zero(t, states[0].ProbesInFlight, "it never attempted the channel, so it holds no slot")
+
+	require.Equal(t, http.StatusOK, f.send(t, slaChatBody).Code)
+	assert.Equal(t, 3, primary.calls, "the next request probes at once instead of waiting out the slot's timeout")
+	assert.Equal(t, model.ChannelBreakerClosed, model.ChannelBreakerStates()[0].State)
+}
+
+func TestAFailureOfAnAdaptorWithItsOwnClientReachesTheBreaker(t *testing.T) {
+	setResilience(t, map[string]string{
+		operation_setting.OptionChannelBreakerEnabled:             "true",
+		operation_setting.OptionChannelBreakerConsecutiveFailures: "2",
+	})
+	model.ResetChannelBreakers()
+	previousCache := common.MemoryCacheEnabled
+	common.MemoryCacheEnabled = true
+	t.Cleanup(func() {
+		model.WaitForChannelBreakerLogWrites()
+		common.MemoryCacheEnabled = previousCache
+		model.ResetChannelBreakers()
+	})
+
+	// Bedrock's SDK is its own HTTP client: nothing passes UpstreamAnswered,
+	// and the status is only known from the error the adaptor returns.
+	for i := 0; i < 2; i++ {
+		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+		ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+		common.SLAOutcomeOf(ctx).BeginAttempt(7701)
+		bedrockErr := types.NewErrorWithStatusCode(errors.New("ThrottlingException: too many requests"), types.ErrorCodeAwsInvokeError, http.StatusServiceUnavailable)
+		recordAttemptFailure(ctx, nil, 7701, bedrockErr, true)
+	}
+	states := model.ChannelBreakerStates()
+	require.Len(t, states, 1, "the failures were counted")
+	assert.Equal(t, 7701, states[0].ChannelId)
+	assert.Equal(t, model.ChannelBreakerOpen, states[0].State)
+}
+
+func TestDisablingAChannelClearsItsBreakerWhenTheCacheIsRebuilt(t *testing.T) {
+	primary := newSLAUpstream(t, slaAnswerError(http.StatusInternalServerError, upstream5xxBody))
+	backup := newSLAUpstream(t, slaAnswerOK)
+	f := setupSLAFixture(t, primary.server.URL, backup.server.URL)
+	useBreaker(t, nil)
+	for i := 0; i < 2; i++ {
+		require.Equal(t, http.StatusOK, f.send(t, slaChatBody).Code)
+	}
+	require.Equal(t, 9401, model.ChannelBreakerStates()[0].ChannelId)
+	require.Equal(t, model.ChannelBreakerOpen, model.ChannelBreakerStates()[0].State)
+
+	require.NoError(t, f.db.Model(&model.Channel{}).Where("id = ?", 9401).Update("status", common.ChannelStatusManuallyDisabled).Error)
+	model.InitChannelCache()
+
+	for _, state := range model.ChannelBreakerStates() {
+		assert.NotEqual(t, 9401, state.ChannelId, "a disabled channel is no longer listed as open")
+	}
+}
+
 // useSurge names the fixture's group in SurgeProtection with a floor of 2
 // requests per 3 minutes, on a clock the test moves. The detector is told it
 // has been watching for an hour, so prev is a measurement.
@@ -496,6 +648,118 @@ func TestMarkModeLeavesTrafficAloneAndStampsOnlyTheFailuresInsideTheSurge(t *tes
 	assert.Equal(t, true, failed.SLA["degraded"], "it failed upstream while its user and model were surging")
 	assert.EqualValues(t, 5, failed.SLA["surge"].(map[string]any)["cur"])
 	assert.Nil(t, failed.SLA["refused_by"])
+}
+
+func TestInsideASurgeACallerLeavingMidStreamIsNotDegradedButABrokenStreamIs(t *testing.T) {
+	firstChunk := `data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"gpt-4o","choices":[{"index":0,"delta":{"role":"assistant","content":"hel"}}]}` + "\n\n"
+	streamBody := `{"model":"gpt-4o","stream":true,"messages":[{"role":"user","content":"hi"}]}`
+
+	t.Run("the caller hangs up after the first chunk", func(t *testing.T) {
+		started, release := make(chan struct{}), make(chan struct{})
+		calls := 0
+		upstream := newSLAUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			if calls <= 2 {
+				slaAnswerOK(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(firstChunk))
+			w.(http.Flusher).Flush()
+			close(started)
+			select {
+			case <-r.Context().Done():
+			case <-release:
+			}
+		})
+		t.Cleanup(func() { close(release) })
+		f := setupSLAFixture(t, upstream.server.URL)
+		useSurge(t, "default", `{"mode":"mark","floor":2}`)
+		for i := 0; i < 2; i++ {
+			require.Equal(t, http.StatusOK, f.send(t, slaChatBody).Code)
+		}
+
+		request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(streamBody))
+		ctx, cancel := context.WithCancel(request.Context())
+		defer cancel()
+		request = request.WithContext(ctx)
+		request.RemoteAddr = "10.0.0.1:40000"
+		request.Header.Set("Authorization", "Bearer sk-"+slaTestKey)
+		request.Header.Set("Content-Type", "application/json")
+		go func() {
+			<-started
+			time.Sleep(50 * time.Millisecond)
+			cancel()
+		}()
+		f.engine.ServeHTTP(httptest.NewRecorder(), request)
+
+		row := lastRow(t, f)
+		streamStatus, _ := row.Other["stream_status"].(map[string]any)
+		require.NotNil(t, streamStatus, "the request got as far as streaming: %v", row.Other)
+		require.Equal(t, "client_gone", streamStatus["end_reason"])
+		require.Contains(t, row.SLA, "surge", "it arrived inside the surge")
+		assert.NotContains(t, row.SLA, "degraded", "a caller leaving is never degradation")
+	})
+
+	t.Run("the upstream breaks the stream", func(t *testing.T) {
+		calls := 0
+		upstream := newSLAUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			if calls <= 2 {
+				slaAnswerOK(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(firstChunk))
+			w.(http.Flusher).Flush()
+			_, _ = w.Write([]byte(`data: {"error":{"message":"The server had an error","type":"server_error","code":"server_error"}}` + "\n\n"))
+			w.(http.Flusher).Flush()
+		})
+		f := setupSLAFixture(t, upstream.server.URL)
+		useSurge(t, "default", `{"mode":"mark","floor":2}`)
+		for i := 0; i < 2; i++ {
+			require.Equal(t, http.StatusOK, f.send(t, slaChatBody).Code)
+		}
+
+		require.Equal(t, http.StatusOK, f.send(t, streamBody).Code)
+		row := lastRow(t, f)
+		require.Equal(t, true, row.SLA["stream_error"])
+		assert.Equal(t, true, row.SLA["degraded"])
+	})
+}
+
+func TestInsideASurgeACredentialErrorOrAContentRefusalIsNotDegraded(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+		sent   int
+	}{
+		{"our key refused by the supplier, masked to 503", http.StatusUnauthorized, `{"error":{"message":"bad key","type":"authentication_error"}}`, http.StatusServiceUnavailable},
+		{"a moderation refusal", http.StatusForbidden, `{"error":{"message":"Your input was flagged","type":"moderation"}}`, http.StatusForbidden},
+		{"the caller's bad request", http.StatusBadRequest, `{"error":{"message":"bad input","type":"invalid_request_error"}}`, http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			answer := slaAnswerOK
+			upstream := newSLAUpstream(t, func(w http.ResponseWriter, r *http.Request) { answer(w, r) })
+			f := setupSLAFixture(t, upstream.server.URL)
+			useSurge(t, "default", `{"mode":"mark","floor":2}`)
+			handled, err := operation_setting.UpdateResilienceOption(operation_setting.OptionMaskUpstreamCredentialErrors, "true")
+			require.True(t, handled)
+			require.NoError(t, err)
+			for i := 0; i < 2; i++ {
+				require.Equal(t, http.StatusOK, f.send(t, slaChatBody).Code)
+			}
+
+			answer = slaAnswerError(tc.status, tc.body)
+			require.Equal(t, tc.sent, f.send(t, slaChatBody).Code)
+			row := lastRow(t, f)
+			require.Contains(t, row.SLA, "surge")
+			assert.NotContains(t, row.SLA, "degraded")
+		})
+	}
 }
 
 func TestAFailureOutsideASurgeOrInAnotherGroupIsNeverMarkedDegraded(t *testing.T) {

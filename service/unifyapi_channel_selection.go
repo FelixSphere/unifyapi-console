@@ -50,10 +50,66 @@ func AvoidChannelsOnRetry(c *gin.Context, channelIds ...int) {
 	}
 }
 
+// admitSelectedChannelBreaker asks the breaker about a channel selection
+// chose, and remembers a probe slot the request now holds.
+func admitSelectedChannelBreaker(c *gin.Context, channelId int) bool {
+	selection := ChannelSelectionOf(c)
+	if selection == nil {
+		return true
+	}
+	admitted, tookProbe := model.AdmitChannelBreakerProbe(channelId, selection.BreakerForced)
+	if tookProbe {
+		selection.ProbeSlots = append(selection.ProbeSlots, channelId)
+	}
+	return admitted
+}
+
+// BreakerProbeAttempted notes that the request attempted the channel, so the
+// attempt's result, not the request's end, gives its probe slot back.
+func BreakerProbeAttempted(c *gin.Context, channelId int) {
+	selection := ChannelSelectionOf(c)
+	if selection == nil {
+		return
+	}
+	for i, id := range selection.ProbeSlots {
+		if id == channelId {
+			selection.ProbeSlots = append(selection.ProbeSlots[:i], selection.ProbeSlots[i+1:]...)
+			return
+		}
+	}
+}
+
+// ReleaseUnusedBreakerProbes gives back the probe slots of channels the
+// request was given but never attempted: it was refused first (surge limit,
+// word filter, balance, a limit), or failed before the upstream call. Without
+// this the half-open channel would be skipped by everyone until the slot
+// timed out.
+func ReleaseUnusedBreakerProbes(c *gin.Context) {
+	if c == nil {
+		return
+	}
+	value, ok := c.Get(channelSelectionContextKey)
+	if !ok {
+		return
+	}
+	selection, _ := value.(*model.ChannelSelection)
+	if selection == nil {
+		return
+	}
+	for _, id := range selection.ProbeSlots {
+		model.ReleaseChannelBreakerProbe(id)
+	}
+	selection.ProbeSlots = nil
+}
+
 // AdmitPreferredChannelBreaker is the breaker's answer for a channel that
 // affinity, not selection, chose. A refusal is noted as a skipped channel.
 func AdmitPreferredChannelBreaker(c *gin.Context, channelId int) bool {
-	if model.AdmitChannelBreaker(channelId, false) {
+	admitted, tookProbe := model.AdmitChannelBreakerProbe(channelId, false)
+	if selection := ChannelSelectionOf(c); selection != nil && tookProbe {
+		selection.ProbeSlots = append(selection.ProbeSlots, channelId)
+	}
+	if admitted {
 		return true
 	}
 	if selection := ChannelSelectionOf(c); selection != nil {

@@ -125,7 +125,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			logger.LogError(c, fmt.Sprintf("relay error: %s", common.LocalLogPreview(common.ScrubErrorTextForStorage(newAPIError.Error()))))
 			// UNIFYAPI-FORK: MaskUpstreamCredentialErrors. After the log line
 			// above, which keeps what the supplier said.
-			if slaErrorFromAttempt && c.GetBool(maskedCredentialErrorKey) {
+			if finalErrorIsMaskedSupplierStatus(c, slaErrorFromAttempt) {
 				newAPIError = maskedUpstreamCredentialError()
 			}
 			// UNIFYAPI-FORK: a channel that hides its upstream does not pass on
@@ -306,10 +306,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			newAPIError = relayHandler(c, relayInfo)
 		}
 
-		// UNIFYAPI-FORK: the channel's circuit breaker counts the attempt.
-		reportAttemptToBreaker(c, channel.Id, newAPIError)
-
 		if newAPIError == nil {
+			// UNIFYAPI-FORK: the channel's circuit breaker counts the attempt.
+			recordAttemptSuccess(c, channel.Id)
 			relayInfo.LastError = nil
 			return
 		}
@@ -323,10 +322,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		// pass of the loop, where none can follow.
 		slaErrorFromAttempt = true
 		retry := shouldRetry(c, newAPIError, retryPolicy.RetryTimes-retryParam.GetRetry()) && retryParam.GetRetry() < retryPolicy.RetryTimes
-		if !retry && shouldMaskUpstreamCredentialError(c) {
-			c.Set(maskedCredentialErrorKey, true)
-		}
-		noteSLAAttemptFailed(c, relayInfo, newAPIError, !retry)
+		// And the channel's circuit breaker counts the attempt, once its
+		// outcome is recorded.
+		recordAttemptFailure(c, relayInfo, channel.Id, newAPIError, !retry)
 
 		processChannelError(c, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(c, constant.ContextKeyChannelKey), channel.GetAutoBan()), newAPIError)
 
@@ -343,6 +341,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			service.AvoidChannelsOnRetry(c, lo.Keys(attempted)...)
 		}
 		if !waitBeforeRetry(c, retryPolicy, retryParam.GetRetry()+1) {
+			// The caller left during the wait: the request ends on a step
+			// that sent nothing and answered nobody.
+			slaOutcome.CallerLeftBeforeNextAttempt()
 			break
 		}
 	}

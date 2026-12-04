@@ -51,6 +51,14 @@ const (
 // holds a relay slot and the caller's connection while it sleeps.
 const MaxRetryBackoffMs = 30000
 
+// A GroupRetryPolicy entry may not ask for more than this: each retry is
+// another upstream call the customer may be billed for by the supplier, and
+// the waits add up on a connection the caller is holding open.
+const (
+	MaxGroupRetryTimes          = 5
+	MaxGroupRetryTotalBackoffMs = 10000
+)
+
 // GroupRetryPolicy overrides the retry settings for one group. A field that
 // is absent falls back to the global option.
 type GroupRetryPolicy struct {
@@ -305,7 +313,7 @@ func resilienceWith(current *resilienceConfig, key string, value string) (*resil
 	case OptionChannelBreakerHalfOpenProbes:
 		return &next, parseBoundedInt(value, 1, breakerMaxHalfOpenProbes, &next.breaker.HalfOpenProbes)
 	case OptionGroupRetryPolicy:
-		policies, err := parseGroupRetryPolicies(value)
+		policies, err := parseGroupRetryPolicies(value, current)
 		if err != nil {
 			return nil, err
 		}
@@ -352,7 +360,7 @@ func parseBoundedInt(value string, min int, max int, into *int) error {
 	return nil
 }
 
-func parseGroupRetryPolicies(value string) (map[string]GroupRetryPolicy, error) {
+func parseGroupRetryPolicies(value string, current *resilienceConfig) (map[string]GroupRetryPolicy, error) {
 	if value == "" {
 		return nil, nil
 	}
@@ -368,13 +376,28 @@ func parseGroupRetryPolicies(value string) (map[string]GroupRetryPolicy, error) 
 		if strings.TrimSpace(group) == "" {
 			return nil, errors.New("a group name is empty")
 		}
-		if policy.RetryTimes != nil && (*policy.RetryTimes < 0 || *policy.RetryTimes > 10) {
-			return nil, fmt.Errorf("group %s: retry_times must be 0 to 10", group)
+		if policy.RetryTimes != nil && (*policy.RetryTimes < 0 || *policy.RetryTimes > MaxGroupRetryTimes) {
+			return nil, fmt.Errorf("group %s: retry_times must be 0 to %d", group, MaxGroupRetryTimes)
 		}
 		for name, ms := range map[string]*int{"backoff_base_ms": policy.BackoffBaseMs, "backoff_max_ms": policy.BackoffMaxMs} {
 			if ms != nil && (*ms < 0 || *ms > MaxRetryBackoffMs) {
 				return nil, fmt.Errorf("group %s: %s must be 0 to %d", group, name, MaxRetryBackoffMs)
 			}
+		}
+		// The worst case the entry can add to one request, with the fields
+		// it leaves out taken from the global options as they are now.
+		effective := RetryPolicy{RetryTimes: common.RetryTimes, BackoffBaseMs: current.retryBackoffBaseMs, BackoffMaxMs: current.retryBackoffMaxMs}
+		if policy.RetryTimes != nil {
+			effective.RetryTimes = *policy.RetryTimes
+		}
+		if policy.BackoffBaseMs != nil {
+			effective.BackoffBaseMs = *policy.BackoffBaseMs
+		}
+		if policy.BackoffMaxMs != nil {
+			effective.BackoffMaxMs = *policy.BackoffMaxMs
+		}
+		if total := effective.WorstCaseBackoff(); total > MaxGroupRetryTotalBackoffMs*time.Millisecond {
+			return nil, fmt.Errorf("group %s: the waits could add up to %d ms per request; the most allowed is %d", group, total.Milliseconds(), MaxGroupRetryTotalBackoffMs)
 		}
 		if policy.RetryStatusCodes != nil {
 			ranges, err := ParseHTTPStatusCodeRanges(*policy.RetryStatusCodes)
@@ -536,6 +559,15 @@ func ResolveRetryPolicy(groups ...string) RetryPolicy {
 		if override.RetryGatewayTimeoutOnOtherChannel != nil {
 			policy.RetryGatewayTimeoutOnOtherChannel = *override.RetryGatewayTimeoutOnOtherChannel
 		}
+		// The save-time check judged the entry against the global options
+		// of that moment; if those have grown since, the group's waits are
+		// cut back here so the total stays within the cap.
+		for policy.BackoffMaxMs > 0 && policy.WorstCaseBackoff() > MaxGroupRetryTotalBackoffMs*time.Millisecond {
+			policy.BackoffMaxMs /= 2
+			if policy.BackoffBaseMs > policy.BackoffMaxMs {
+				policy.BackoffBaseMs = policy.BackoffMaxMs
+			}
+		}
 		break
 	}
 	return policy
@@ -577,6 +609,16 @@ func (p RetryPolicy) BackoffCeiling(retryIndex int) time.Duration {
 		ms = limit
 	}
 	return time.Duration(ms) * time.Millisecond
+}
+
+// WorstCaseBackoff is the most the waits can add to one request: the sum of
+// the ceilings of every retry.
+func (p RetryPolicy) WorstCaseBackoff() time.Duration {
+	var total time.Duration
+	for retryIndex := 1; retryIndex <= p.RetryTimes; retryIndex++ {
+		total += p.BackoffCeiling(retryIndex)
+	}
+	return total
 }
 
 // Backoff is the wait before the attempt with this retry index: between half

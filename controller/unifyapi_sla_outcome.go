@@ -63,7 +63,7 @@ func slaForAttemptRow(c *gin.Context, err *types.NewAPIError) any {
 	// sla.status is what the client is sent, which MaskUpstreamCredentialErrors
 	// replaces; the supplier's status stays in sla.upstream_status.
 	status := err.StatusCode
-	if c.GetBool(maskedCredentialErrorKey) {
+	if finalErrorIsMaskedSupplierStatus(c, true) {
 		status = maskedUpstreamCredentialError().StatusCode
 	}
 	return outcome.Record(true, status, false, refusedBy)

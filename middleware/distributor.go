@@ -33,6 +33,9 @@ type ModelRequest struct {
 
 func Distribute() func(c *gin.Context) {
 	return func(c *gin.Context) {
+		// UNIFYAPI-FORK: a half-open channel's probe slot taken for a request
+		// that never attempted the channel goes back when the request ends.
+		defer service.ReleaseUnusedBreakerProbes(c)
 		var channel *model.Channel
 		// UNIFYAPI-FORK: the group the channel was selected from, kept for
 		// service.SettleChannelAffinity after the request.

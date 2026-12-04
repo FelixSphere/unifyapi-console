@@ -164,29 +164,44 @@ func TestAQueueHoldsNoMoreThanItsLength(t *testing.T) {
 	assert.True(t, d.EnterQueue("k", 180, 2, now))
 }
 
-func TestDegradedIsStampedOnlyInsideASurgeAndOnlyOnAFailureOrAShed(t *testing.T) {
+func TestDegradedIsJudgedOnWhatHappenedUpstreamInsideASurge(t *testing.T) {
 	evidence := &SLASurge{Rule: SurgeRuleGrowth, Metric: "requests", Prev: 500, Cur: 601, Factor: 1.2, Floor: 100, WindowSeconds: 180, Mode: "mark"}
+	timeout := &timeoutError{}
 	for _, tc := range []struct {
-		name        string
-		surging     bool
-		sent        bool
-		upstream    int
-		status      int
-		streamError bool
-		refusedBy   string
-		degraded    bool
+		name         string
+		surging      bool
+		sent         bool
+		upstream     int
+		transportErr error
+		callerGone   bool
+		status       int // what the client was sent
+		streamError  bool
+		streamLeft   bool
+		refusedBy    string
+		degraded     bool
 	}{
-		{"a 503 from upstream inside a surge", true, true, 503, 503, false, "", true},
-		{"the same 503 outside a surge", false, true, 503, 503, false, "", false},
-		{"a success inside a surge", true, true, 200, 200, false, "", false},
-		{"a stream that broke inside a surge", true, true, 200, 200, true, "", true},
-		{"an upstream 429 inside a surge", true, true, 429, 429, false, "", true},
-		{"the caller's own 400 from upstream inside a surge", true, true, 400, 400, false, "", false},
-		{"a request we shed for the surge", true, false, 0, 429, false, SLARefusedDegraded, true},
-		{"a request a channel limit shed inside a surge", true, false, 0, 429, false, SLARefusedRateLimitChannel, true},
-		{"a bad request refused inside a surge", true, false, 0, 400, false, SLARefusedBadRequest, false},
-		{"an empty balance inside a surge", true, false, 0, 403, false, SLARefusedBalance, false},
-		{"a shed with no surge detected", false, false, 0, 429, false, SLARefusedRateLimitUser, false},
+		{name: "a 503 from upstream", surging: true, sent: true, upstream: 503, status: 503, degraded: true},
+		{name: "the same 503 outside a surge", sent: true, upstream: 503, status: 503},
+		{name: "an upstream 429", surging: true, sent: true, upstream: 429, status: 429, degraded: true},
+		{name: "an upstream 429 masked to 503 is still the upstream's 429", surging: true, sent: true, upstream: 429, status: 503, degraded: true},
+		{name: "an upstream timeout", surging: true, sent: true, transportErr: timeout, status: 500, degraded: true},
+		{name: "a connection error", surging: true, sent: true, transportErr: assert.AnError, status: 500, degraded: true},
+		{name: "a stream the upstream broke", surging: true, sent: true, upstream: 200, status: 200, streamError: true, degraded: true},
+		{name: "a success", surging: true, sent: true, upstream: 200, status: 200},
+		{name: "a stream the caller walked away from", surging: true, sent: true, upstream: 200, status: 200, streamError: true, streamLeft: true},
+		{name: "a caller who hung up while we waited", surging: true, sent: true, transportErr: assert.AnError, callerGone: true, status: 500},
+		{name: "the caller's own 400 from upstream", surging: true, sent: true, upstream: 400, status: 400},
+		{name: "a supplier's content refusal as 403", surging: true, sent: true, upstream: 403, status: 403},
+		{name: "our key refused by the supplier, 401", surging: true, sent: true, upstream: 401, status: 401},
+		{name: "that 401 masked to 503 does not become degraded", surging: true, sent: true, upstream: 401, status: 503},
+		{name: "our balance at the supplier, 402", surging: true, sent: true, upstream: 402, status: 503},
+		{name: "a request we shed for the surge", surging: true, status: 429, refusedBy: SLARefusedDegraded, degraded: true},
+		{name: "a request a channel limit refused", surging: true, status: 429, refusedBy: SLARefusedRateLimitChannel},
+		{name: "a request the user's own limit refused", surging: true, status: 429, refusedBy: SLARefusedRateLimitUser},
+		{name: "a bad request", surging: true, status: 400, refusedBy: SLARefusedBadRequest},
+		{name: "our word filter", surging: true, status: 400, refusedBy: SLARefusedContentFilter},
+		{name: "an empty balance", surging: true, status: 403, refusedBy: SLARefusedBalance},
+		{name: "a shed with no surge detected", status: 429, refusedBy: SLARefusedDegraded},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			outcome := &SLAOutcome{start: time.Now(), upstreamKind: SLAUpstreamNotSent}
@@ -196,10 +211,14 @@ func TestDegradedIsStampedOnlyInsideASurgeAndOnlyOnAFailureOrAShed(t *testing.T)
 			if tc.sent {
 				outcome.BeginAttempt(1)
 				outcome.UpstreamSent("m")
-				outcome.UpstreamAnswered(tc.upstream, nil, false, time.Millisecond)
+				outcome.UpstreamAnswered(tc.upstream, tc.transportErr, tc.callerGone, time.Millisecond)
+			}
+			if tc.streamLeft {
+				outcome.NoteStreamEndedByCaller()
 			}
 			record := outcome.Record(true, tc.status, tc.streamError, tc.refusedBy)
 			assert.Equal(t, tc.degraded, record.Degraded)
+			assert.Equal(t, tc.streamError, record.StreamError, "stream_error keeps its own meaning")
 			if tc.surging {
 				require.NotNil(t, record.Surge, "the evidence is on every final row of a request that arrived in a surge")
 				assert.Equal(t, *evidence, *record.Surge)
@@ -210,19 +229,32 @@ func TestDegradedIsStampedOnlyInsideASurgeAndOnlyOnAFailureOrAShed(t *testing.T)
 			encoded, err := Marshal(record)
 			require.NoError(t, err)
 			if !tc.surging {
-				assert.NotContains(t, string(encoded), "degraded")
-				assert.NotContains(t, string(encoded), "surge")
+				assert.NotContains(t, string(encoded), `"degraded":`)
+				assert.NotContains(t, string(encoded), `"surge":`)
 			}
 			assert.NotContains(t, string(encoded), "breaker_skipped")
 		})
 	}
 }
 
-func TestACallerWhoHungUpInsideASurgeIsNotDegraded(t *testing.T) {
+type timeoutError struct{}
+
+func (*timeoutError) Error() string   { return "i/o timeout" }
+func (*timeoutError) Timeout() bool   { return true }
+func (*timeoutError) Temporary() bool { return true }
+
+func TestACallerWhoLeavesBetweenAttemptsEndsTheRequestAsClientGone(t *testing.T) {
 	outcome := &SLAOutcome{start: time.Now(), upstreamKind: SLAUpstreamNotSent}
 	outcome.NoteSurge(&SLASurge{Rule: SurgeRuleGrowth})
 	outcome.BeginAttempt(1)
 	outcome.UpstreamSent("m")
-	outcome.UpstreamAnswered(0, assert.AnError, true, time.Millisecond)
-	assert.False(t, outcome.Record(true, 500, false, "").Degraded)
+	outcome.UpstreamAnswered(502, nil, false, time.Millisecond)
+	outcome.CallerLeftBeforeNextAttempt()
+
+	record := outcome.Record(true, 502, false, "")
+	assert.Equal(t, SLAUpstreamClientGone, record.UpstreamKind)
+	assert.Nil(t, record.UpstreamStatus)
+	require.NotNil(t, record.LastUpstreamStatus)
+	assert.Equal(t, 502, *record.LastUpstreamStatus, "what the supplier said stays")
+	assert.False(t, record.Degraded)
 }

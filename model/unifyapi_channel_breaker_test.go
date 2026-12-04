@@ -371,3 +371,43 @@ func TestAUserDoesNotSeeWhichChannelsTheBreakerSkipped(t *testing.T) {
 	assert.Contains(t, logs[0].Other, `"degraded":true`, "the outcome of the customer's own request stays")
 	assert.Contains(t, logs[0].Other, `"surge"`)
 }
+
+func TestAProbeSlotGivenBackLetsTheNextRequestProbeAtOnce(t *testing.T) {
+	primary, backup := breakerChannel(1, 20, ""), breakerChannel(2, 10, "")
+	f := setupBreaker(t, nil, map[string][]*Channel{"m": {primary, backup}})
+	reportN(1, ChannelBreakerFailure, 3)
+	f.advance(30 * time.Second)
+
+	admitted, tookProbe := AdmitChannelBreakerProbe(1, false)
+	require.True(t, admitted)
+	require.True(t, tookProbe)
+	require.Equal(t, backup, selectWith(t, "m", 0, &ChannelSelection{}), "the slot is held")
+
+	ReleaseChannelBreakerProbe(1)
+	assert.Equal(t, primary, selectWith(t, "m", 0, &ChannelSelection{}))
+	admitted, tookProbe = AdmitChannelBreakerProbe(1, false)
+	assert.True(t, admitted)
+	assert.True(t, tookProbe)
+	assert.Equal(t, ChannelBreakerHalfOpen, breakerStateOf(t, 1).State, "giving a slot back is not a result")
+
+	_, tookProbe = AdmitChannelBreakerProbe(2, false)
+	assert.False(t, tookProbe, "a closed channel has no slots to take")
+}
+
+func TestRebuildingTheCacheForgetsBreakersOfChannelsThatAreGoneOrDisabled(t *testing.T) {
+	kept, disabled := breakerChannel(1, 20, ""), breakerChannel(2, 10, "")
+	setupBreaker(t, nil, map[string][]*Channel{"m": {kept, disabled, breakerChannel(3, 5, "")}})
+	for _, id := range []int{1, 2, 3} {
+		reportN(id, ChannelBreakerFailure, 3)
+	}
+	require.EqualValues(t, 3, channelBreakers.tripped.Load())
+
+	disabled.Status = common.ChannelStatusManuallyDisabled
+	pruneChannelBreakers(map[int]*Channel{1: kept, 2: disabled}) // 3 was deleted
+
+	states := ChannelBreakerStates()
+	require.Len(t, states, 1)
+	assert.Equal(t, 1, states[0].ChannelId)
+	assert.Equal(t, ChannelBreakerOpen, states[0].State, "an enabled channel keeps its breaker")
+	assert.EqualValues(t, 1, channelBreakers.tripped.Load(), "so selection goes back to the lock-free path once the last one closes")
+}

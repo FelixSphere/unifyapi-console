@@ -648,10 +648,13 @@ only ever sent to a channel the request has not used. `GroupRetryPolicy`
 (`{}`): group -> `{retry_times, retry_status_codes, backoff_base_ms,
 backoff_max_ms, retry_gateway_timeout_on_other_channel}`, looked up by the
 request's using group, then the user's group. `MaskUpstreamCredentialErrors`
-(false): when the last attempt ended in a supplier's 401/402/403/429 the
-caller is sent 503 `upstream_unavailable`; the log row keeps the supplier's
-status in `other.status_code` and `sla.upstream_status`, and `sla.status` is
-the 503 that was sent.
+(false): when the request ends on a supplier's 401/402/429 the caller is
+sent 503 `upstream_unavailable`; the log row keeps the supplier's status in
+`other.status_code` and `sla.upstream_status` (which the customer can read in
+their own log), and `sla.status` is the 503 that was sent. A supplier's 403
+is not masked and not a breaker failure: suppliers use it for moderation
+refusals of the caller's input. A `GroupRetryPolicy` entry is capped at
+`retry_times` 5 and 10 s of total wait per request.
 
 **Circuit breaker** (`model/unifyapi_channel_breaker.go`).
 `ChannelBreakerEnabled` (false), `ChannelBreakerConsecutiveFailures` (5),
@@ -675,10 +678,14 @@ request arrives inside a surge when its subject's metric over the last window
 is above `floor` and above `factor` times the window before (defaults 1.2 and
 180 s), or its requests in the last minute are above the ceiling. `mark` (the
 default mode) only records `other.sla.surge` and sets `other.sla.degraded` on
-a request that then fails upstream or is shed; `limit` refuses the excess
+a request that then fails upstream (5xx, 429, timeout, connection error, or
+a stream the upstream broke; never a caller who left, a caller's 4xx, a
+content refusal or a credential error) or is shed for the surge; `limit` refuses the excess
 with 429 `surge_protection` and `sla.refused_by = degraded`; `queue` holds it
 first. In-process counters; growth is not judged for two windows after a
-start.
+start. A subject with no traffic in the window before is surging as soon as
+it passes the floor, so `limit` holds a customer starting from idle to the
+floor per window, growing 1.2x a window: a reason to stay on `mark`.
 
 **Content filter.** Our own sensitive-word refusal is now 400, not 500, with
 the same code `sensitive_words_detected`.

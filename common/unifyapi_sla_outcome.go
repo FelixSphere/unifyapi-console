@@ -95,8 +95,8 @@ type SLARecord struct {
 	// Degraded and Surge: surge protection found this request's user (or
 	// group) and model in a surge when it arrived. Surge is the evidence and
 	// is on every final row of such a request; Degraded is true only when
-	// the request then failed upstream or was shed by us. Both are absent
-	// outside a detected surge.
+	// the request then failed upstream or was shed for the surge (see
+	// slaDegraded). Both are absent outside a detected surge.
 	Degraded bool      `json:"degraded,omitempty"`
 	Surge    *SLASurge `json:"surge,omitempty"`
 	// BreakerSkipped: channels selection left out for this request because
@@ -128,7 +128,9 @@ type SLAOutcome struct {
 	lastSentStatus int
 	lastSentKind   string
 	surge          *SLASurge
-	breakerSkipped []int
+	// The stream ended because the caller left, not because it failed.
+	streamEndedByCaller bool
+	breakerSkipped      []int
 }
 
 // SLAOutcomeOf returns the request's outcome, creating it on first use.
@@ -352,7 +354,7 @@ func (o *SLAOutcome) Record(final bool, status int, streamError bool, refusedBy 
 	if o.surge != nil && final {
 		evidence := *o.surge
 		record.Surge = &evidence
-		record.Degraded = slaDegraded(record.UpstreamKind, status, streamError, refusedBy)
+		record.Degraded = slaDegraded(record.UpstreamKind, o.upstreamStatus, streamError, o.streamEndedByCaller, refusedBy)
 	}
 	if o.lastSentStatus > 0 {
 		record.LastUpstreamStatus = GetPointer(o.lastSentStatus)
@@ -419,18 +421,56 @@ func ClassifyUpstreamTransportError(err error, clientGone bool) string {
 }
 
 // slaDegraded decides sla.degraded for a request that arrived during a
-// detected surge: true when it failed upstream (a 5xx or 429 after something
-// was sent, or a stream that broke) or when we shed it. A caller's own 4xx,
-// a caller who hung up and a success are not degraded.
-func slaDegraded(upstreamKind string, status int, streamError bool, refusedBy string) bool {
-	switch refusedBy {
-	case SLARefusedDegraded, SLARefusedRateLimitUser, SLARefusedRateLimitChannel, SLARefusedOverload:
+// detected surge. It is judged on what happened upstream, never on the status
+// the client was sent (which masking can replace):
+//
+//   - we shed it for the surge (refused_by degraded), or
+//   - the upstream attempt failed with a 5xx, a 429, a timeout or a
+//     connection/TLS error, or
+//   - the upstream answered and its stream then failed while the caller was
+//     still there.
+//
+// Not degraded: a success, a caller who hung up (before or during the
+// stream), a caller's own 4xx, a content refusal, a supplier's 401/402/403
+// (our credentials there, not load), and any other refusal of ours.
+func slaDegraded(upstreamKind string, upstreamStatus int, streamError bool, streamEndedByCaller bool, refusedBy string) bool {
+	if refusedBy != "" {
+		return refusedBy == SLARefusedDegraded
+	}
+	switch upstreamKind {
+	case SLAUpstreamTimeout, SLAUpstreamConnectError, SLAUpstreamTLSError:
 		return true
+	case SLAUpstreamHTTPError:
+		return upstreamStatus >= 500 || upstreamStatus == 429
+	case SLAUpstreamOK:
+		return streamError && !streamEndedByCaller
 	}
-	if upstreamKind == SLAUpstreamNotSent || upstreamKind == SLAUpstreamClientGone {
-		return false
+	return false
+}
+
+// NoteStreamEndedByCaller records that the stream ended because the caller
+// left. sla.stream_error still says the stream did not end normally; it is
+// not a failure of the upstream.
+func (o *SLAOutcome) NoteStreamEndedByCaller() {
+	if o == nil {
+		return
 	}
-	return streamError || status >= 500 || status == 429
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.streamEndedByCaller = true
+}
+
+// CallerLeftBeforeNextAttempt records that the request ended between two
+// attempts because the caller went away: the final step sent nothing and
+// answered nobody. What the last attempt got stays in last_upstream_*.
+func (o *SLAOutcome) CallerLeftBeforeNextAttempt() {
+	if o == nil {
+		return
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.upstreamStatus = 0
+	o.upstreamKind = SLAUpstreamClientGone
 }
 
 // NoteSurge records that surge protection found the request inside a surge.

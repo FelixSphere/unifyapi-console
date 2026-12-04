@@ -19,7 +19,9 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/gin-gonic/gin"
 )
@@ -40,10 +42,11 @@ import (
 //     pays twice for an answer that is likely to time out the same way. Here
 //     the request is never sent back to a channel it has used, and it stops
 //     with the timeout it got when no other channel can serve.
-//   - a neutral 503 in place of a supplier's 401/402/403/429 once every
+//   - a neutral 503 in place of a supplier's 401/402/429 once every
 //     attempt has failed (MaskUpstreamCredentialErrors). Those statuses are
 //     about our key or our quota at the supplier; passed on, they tell the
-//     caller to fix their own key or slow down.
+//     caller to fix their own key or slow down. Not 403: see
+//     supplierAccountStatuses.
 //
 // GroupRetryPolicy overrides the count, the status list and the backoff for
 // one group.
@@ -101,18 +104,48 @@ func waitBeforeRetry(c *gin.Context, policy operation_setting.RetryPolicy, retry
 	}
 }
 
-// reportAttemptToBreaker tells the channel's circuit breaker what the attempt
-// came to. A failure is the supplier's doing: a 5xx, a timeout, a connection
-// or TLS error, or a 401/402/403/429, which is our credential or quota there.
-// Everything else says nothing about the channel.
-func reportAttemptToBreaker(c *gin.Context, channelId int, err *types.NewAPIError) {
-	if err == nil {
-		model.ReportChannelBreakerResult(channelId, model.ChannelBreakerSuccess)
-		return
-	}
+// supplierAccountStatuses are the upstream statuses that are about OUR
+// account at the supplier: 401 (our key), 402 (our balance), 429 (our quota
+// or rate there). They count as a channel failure for the circuit breaker,
+// and they are what MaskUpstreamCredentialErrors hides from the caller.
+//
+// 403 is deliberately not one of them. Suppliers use it for moderation
+// refusals of the caller's own input (OpenRouter: "Your input was flagged"),
+// so counting it would let one caller's flagged prompts open the channel's
+// breaker for everyone, and masking it would turn a refusal the caller must
+// act on into "503, please retry". A 403 passes through as it is and says
+// nothing about the channel.
+var supplierAccountStatuses = map[int]struct{}{
+	http.StatusUnauthorized:    {},
+	http.StatusPaymentRequired: {},
+	http.StatusTooManyRequests: {},
+}
+
+func isSupplierAccountStatus(status int) bool {
+	_, ok := supplierAccountStatuses[status]
+	return ok
+}
+
+// recordAttemptFailure notes a failed attempt on the request's outcome and
+// then tells the channel's circuit breaker. In that order: an adaptor with
+// its own HTTP client (Bedrock) only gets its upstream status onto the
+// outcome in the first step, and the breaker classifies from the outcome.
+func recordAttemptFailure(c *gin.Context, info *relaycommon.RelayInfo, channelId int, err *types.NewAPIError, last bool) {
+	noteSLAAttemptFailed(c, info, err, last)
+	service.BreakerProbeAttempted(c, channelId)
 	model.ReportChannelBreakerResult(channelId, breakerResultOf(common.ExistingSLAOutcome(c), clientGone(c)))
 }
 
+// recordAttemptSuccess tells the channel's circuit breaker the attempt
+// succeeded.
+func recordAttemptSuccess(c *gin.Context, channelId int) {
+	service.BreakerProbeAttempted(c, channelId)
+	model.ReportChannelBreakerResult(channelId, model.ChannelBreakerSuccess)
+}
+
+// breakerResultOf classifies an attempt for the breaker. A failure is the
+// supplier's doing: a 5xx, a timeout, a connection or TLS error, or one of
+// supplierAccountStatuses. Everything else says nothing about the channel.
 func breakerResultOf(outcome *common.SLAOutcome, callerGone bool) model.ChannelBreakerResult {
 	if outcome == nil || callerGone {
 		return model.ChannelBreakerNeutral
@@ -122,36 +155,32 @@ func breakerResultOf(outcome *common.SLAOutcome, callerGone bool) model.ChannelB
 		return model.ChannelBreakerFailure
 	case common.SLAUpstreamHTTPError:
 		status := outcome.UpstreamStatus()
-		if status >= http.StatusInternalServerError || isUpstreamCredentialStatus(status) {
+		if status >= http.StatusInternalServerError || isSupplierAccountStatus(status) {
 			return model.ChannelBreakerFailure
 		}
 	}
 	return model.ChannelBreakerNeutral
 }
 
-func isUpstreamCredentialStatus(status int) bool {
-	switch status {
-	case http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusForbidden, http.StatusTooManyRequests:
-		return true
-	}
-	return false
-}
-
 const (
 	upstreamUnavailableCode    = types.ErrorCode("upstream_unavailable")
 	upstreamUnavailableMessage = "The upstream service is temporarily unavailable. Please retry later."
-	maskedCredentialErrorKey   = "unifyapi_masked_upstream_credential_error"
 )
 
-// shouldMaskUpstreamCredentialError reports whether the attempt that just
-// failed, being the last, ends in a supplier's 401/402/403/429 that the
-// caller should not be shown.
-func shouldMaskUpstreamCredentialError(c *gin.Context) bool {
-	if !operation_setting.MaskUpstreamCredentialErrors() {
+// finalErrorIsMaskedSupplierStatus is the one place that decides whether the
+// error a request ends with is replaced for the caller: masking is on and
+// the last thing an upstream answered this request's current attempt was one
+// of supplierAccountStatuses. It is asked when the final attempt's row is
+// written and again where the response is written, and both read the same
+// outcome, so the row's sla.status and the response cannot disagree, whichever
+// branch of the loop the request left by. fromAttempt is false for an answer
+// of our own (no channel, a limit), which is never masked.
+func finalErrorIsMaskedSupplierStatus(c *gin.Context, fromAttempt bool) bool {
+	if !fromAttempt || !operation_setting.MaskUpstreamCredentialErrors() {
 		return false
 	}
 	outcome := common.ExistingSLAOutcome(c)
-	return outcome != nil && outcome.UpstreamKind() == common.SLAUpstreamHTTPError && isUpstreamCredentialStatus(outcome.UpstreamStatus())
+	return outcome != nil && outcome.UpstreamKind() == common.SLAUpstreamHTTPError && isSupplierAccountStatus(outcome.UpstreamStatus())
 }
 
 // maskedUpstreamCredentialError is what the caller is sent in its place. The

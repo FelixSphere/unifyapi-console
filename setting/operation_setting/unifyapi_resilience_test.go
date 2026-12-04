@@ -181,3 +181,26 @@ func TestSurgeProtectionAppliesOnlyToNamedGroupsAndFillsItsDefaults(t *testing.T
 	_, _, ok = SurgeConfigForGroups("Kingdee")
 	assert.False(t, ok, "the master switch is off")
 }
+
+func TestAGroupRetryPolicyIsCappedInAttemptsAndInTotalWait(t *testing.T) {
+	resetResilience(t)
+	common.RetryTimes = 2
+
+	assert.NoError(t, ValidateResilienceOption(OptionGroupRetryPolicy, `{"Kingdee":{"retry_times":5,"backoff_base_ms":500,"backoff_max_ms":2000}}`),
+		"500 + 1000 + 2000 + 2000 + 2000 = 7.5 s")
+	assert.Error(t, ValidateResilienceOption(OptionGroupRetryPolicy, `{"Kingdee":{"retry_times":6}}`))
+	assert.Error(t, ValidateResilienceOption(OptionGroupRetryPolicy, `{"Kingdee":{"retry_times":3,"backoff_base_ms":4000,"backoff_max_ms":8000}}`),
+		"4 + 8 + 8 = 20 s is over the 10 s a request may wait in all")
+	assert.Error(t, ValidateResilienceOption(OptionGroupRetryPolicy, `{"Kingdee":{"backoff_base_ms":6000,"backoff_max_ms":6000}}`),
+		"the global RetryTimes of 2 applies to an entry that names none: 12 s")
+
+	// Accepted against the options of the day, then the global backoff grows.
+	setResilienceOption(t, OptionGroupRetryPolicy, `{"Kingdee":{"retry_times":5}}`)
+	setResilienceOption(t, OptionRetryBackoffBaseMs, "5000")
+	setResilienceOption(t, OptionRetryBackoffMaxMs, "30000")
+	policy := ResolveRetryPolicy("Kingdee")
+	assert.Equal(t, 5, policy.RetryTimes)
+	assert.LessOrEqual(t, policy.WorstCaseBackoff(), 10*time.Second, "the group's waits are cut back rather than trusted")
+	assert.Positive(t, policy.WorstCaseBackoff())
+	assert.Equal(t, 5000, ResolveRetryPolicy("default").BackoffBaseMs, "the global options themselves are not capped by this")
+}
