@@ -165,6 +165,13 @@ func UpdateOption(c *gin.Context) {
 			return
 		}
 	}
+	// UNIFYAPI-FORK: retry, breaker and surge options are checked before
+	// they are stored; a value that does not parse would otherwise be saved
+	// and then ignored at load.
+	if err = operation_setting.ValidateResilienceOption(option.Key, option.Value.(string)); err != nil {
+		common.ApiErrorMsg(c, err.Error())
+		return
+	}
 	switch option.Key {
 	case "GitHubOAuthEnabled":
 		if option.Value == "true" && common.GitHubClientId == "" {

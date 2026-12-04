@@ -629,3 +629,69 @@ Touch points in upstream files, all marked `UNIFYAPI-FORK`:
 `main.go` (also the panic recovery, which writes the final row of a relay
 request that panicked), `middleware/recover.go`, `relay/compatible_handler.go`,
 `relay/channel/ollama/stream.go`.
+
+### Retry policy, circuit breaker, surge protection (unreleased)
+
+A customer contract with an availability SLA asks for backoff between
+retries, failover away from a channel that keeps failing, and protection
+against a traffic surge that is visible in the logs. Every option below
+defaults to the behaviour before it existed.
+
+**Retry** (`controller/unifyapi_retry_policy.go`,
+`setting/operation_setting/unifyapi_resilience.go`). `RetryBackoffBaseMs`
+(0 = no wait) and `RetryBackoffMaxMs` (2000): the wait before retry n is
+between half of and the whole of `min(base * 2^(n-1), max)`; it stops when the
+caller goes. `RetryGatewayTimeoutOnOtherChannel` (false): lets 504 and 524
+follow `AutomaticRetryStatusCodes`, which upstream ignores for them because
+the origin may still be working on (and billing) the request; such a retry is
+only ever sent to a channel the request has not used. `GroupRetryPolicy`
+(`{}`): group -> `{retry_times, retry_status_codes, backoff_base_ms,
+backoff_max_ms, retry_gateway_timeout_on_other_channel}`, looked up by the
+request's using group, then the user's group. `MaskUpstreamCredentialErrors`
+(false): when the request ends on a supplier's 401/402/429 the caller is
+sent 503 `upstream_unavailable`; the log row keeps the supplier's status in
+`other.status_code` and `sla.upstream_status` (which the customer can read in
+their own log), and `sla.status` is the 503 that was sent. A supplier's 403
+is not masked and not a breaker failure: suppliers use it for moderation
+refusals of the caller's input. A `GroupRetryPolicy` entry is capped at
+`retry_times` 5 and 10 s of total wait per request.
+
+**Circuit breaker** (`model/unifyapi_channel_breaker.go`).
+`ChannelBreakerEnabled` (false), `ChannelBreakerConsecutiveFailures` (5),
+`ChannelBreakerFailureRatePercent` (50), `ChannelBreakerMinRequests` (20),
+`ChannelBreakerWindowSeconds` (60), `ChannelBreakerCooldownSeconds` (30),
+`ChannelBreakerMaxCooldownSeconds` (300), `ChannelBreakerHalfOpenProbes` (1).
+Per channel, in this process's memory only (no Redis mirror: nothing else of
+this kind is shared between instances), and only with the channel memory
+cache on. A channel's `settings` JSON may carry `"breaker": "off"`. An open
+channel is left out of selection only while another channel serves the same
+group and model. Transitions write a system log row with the channel id;
+`GET /api/channel/breaker` (channel read permission) lists the states;
+`other.sla.breaker_skipped` (admin only) lists what a request stepped past.
+
+**Surge protection** (`common/unifyapi_surge.go`,
+`service/unifyapi_surge_protection.go`). `SurgeProtection`
+(`{"enabled":false,"groups":{}}`): group -> `{mode, scope, metric, factor,
+window_seconds, floor, max_requests_per_minute, retry_after_seconds,
+queue_max_wait_ms, queue_max_length}`. Only named groups are touched. A
+request arrives inside a surge when its subject's metric over the last window
+is above `floor` and above `factor` times the window before (defaults 1.2 and
+180 s), or its requests in the last minute are above the ceiling. `mark` (the
+default mode) only records `other.sla.surge` and sets `other.sla.degraded` on
+a request that then fails upstream (5xx, 429, timeout, connection error, or
+a stream the upstream broke; never a caller who left, a caller's 4xx, a
+content refusal or a credential error) or is shed for the surge; `limit` refuses the excess
+with 429 `surge_protection` and `sla.refused_by = degraded`; `queue` holds it
+first. In-process counters; growth is not judged for two windows after a
+start. A subject with no traffic in the window before is surging as soon as
+it passes the floor, so `limit` holds a customer starting from idle to the
+floor per window, growing 1.2x a window: a reason to stay on `mark`.
+
+**Content filter.** Our own sensitive-word refusal is now 400, not 500, with
+the same code `sensitive_words_detected`.
+
+Touch points in upstream files, all marked `UNIFYAPI-FORK`:
+`controller/relay.go`, `controller/option.go`, `model/channel_cache.go`,
+`model/option.go`, `model/log.go`, `service/channel_select.go`,
+`middleware/distributor.go`, `router/channel-router.go`,
+`relaykit/dto/channel_settings.go`.

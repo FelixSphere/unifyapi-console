@@ -33,6 +33,9 @@ type ModelRequest struct {
 
 func Distribute() func(c *gin.Context) {
 	return func(c *gin.Context) {
+		// UNIFYAPI-FORK: a half-open channel's probe slot taken for a request
+		// that never attempted the channel goes back when the request ends.
+		defer service.ReleaseUnusedBreakerProbes(c)
 		var channel *model.Channel
 		// UNIFYAPI-FORK: the group the channel was selected from, kept for
 		// service.SettleChannelAffinity after the request.
@@ -161,10 +164,14 @@ func Distribute() func(c *gin.Context) {
 					// this request only; the affinity entry is not cleared.
 					preferredUsable := err == nil && preferred != nil && preferred.Status == common.ChannelStatusEnabled &&
 						channelSupportsRequestPath(preferred, c.Request.URL.Path, modelRequest.Model)
-					affinityHardLimited := preferredUsable &&
+					// UNIFYAPI-FORK: nor an open circuit breaker. Selection
+					// below still falls back to this channel when it is the
+					// only one that can serve.
+					affinityBreakerOpen := preferredUsable && !service.AdmitPreferredChannelBreaker(c, preferred.Id)
+					affinityHardLimited := preferredUsable && !affinityBreakerOpen &&
 						affinityServesRequest(c, routing, usingGroup, modelRequest.Model, preferred.Id) &&
 						service.AdmitSelectedChannel(c, preferred) != service.ChannelAdmitted
-					if preferredUsable && !affinityHardLimited {
+					if preferredUsable && !affinityHardLimited && !affinityBreakerOpen {
 						if routing == "auto" {
 							userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
 							autoGroups := service.GetRequestAutoGroups(c, userGroup)
@@ -185,7 +192,7 @@ func Distribute() func(c *gin.Context) {
 							service.MarkChannelAffinityUsed(c, usingGroup, preferred.Id)
 						}
 					}
-					if !affinityUsable && !affinityHardLimited && !service.ShouldKeepChannelAffinityOnChannelDisabled() {
+					if !affinityUsable && !affinityHardLimited && !affinityBreakerOpen && !service.ShouldKeepChannelAffinityOnChannelDisabled() {
 						service.ClearCurrentChannelAffinityCache(c)
 					}
 				}

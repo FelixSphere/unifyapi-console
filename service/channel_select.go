@@ -87,11 +87,20 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 	// out and selection runs again, so traffic moves to whatever else can
 	// serve and is refused only when nothing can.
 	refused := model.ErrChannelHardRateLimited
+	breakerBusy := false
 	for attempt := 0; attempt <= model.MaxHardLimitReselects; attempt++ {
 		channel, selectGroup, err := selectRandomSatisfiedChannel(param)
 		if err != nil || channel == nil {
 			return channel, selectGroup, err
 		}
+		// UNIFYAPI-FORK: a half-open channel takes a bounded number of
+		// probes. One that lost the race for the last slot selects again;
+		// the channel is then left out, or is the only one and is used.
+		if !admitSelectedChannelBreaker(param.Ctx, channel.Id) {
+			breakerBusy = true
+			continue
+		}
+		breakerBusy = false
 		switch AdmitSelectedChannel(param.Ctx, channel) {
 		case ChannelAdmitted:
 			if !channel.HardRateLimit() {
@@ -107,6 +116,10 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 		default:
 			refused = model.ErrChannelHardRateLimited
 		}
+	}
+	if breakerBusy {
+		// Not a rate limit: the caller is not told to slow down.
+		refused = model.ErrChannelBreakerBusy
 	}
 	return nil, param.TokenGroup, refused
 }
@@ -154,7 +167,7 @@ func selectRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, er
 			logger.LogDebug(param.Ctx, "Auto selecting group: %s, priorityRetry: %d", autoGroup, priorityRetry)
 
 			var groupErr error
-			channel, groupErr = model.GetRandomSatisfiedChannelExcluding(autoGroup, param.ModelName, priorityRetry, param.RequestPath, excluded)
+			channel, groupErr = model.GetRandomSatisfiedChannelSelecting(autoGroup, param.ModelName, priorityRetry, param.RequestPath, excluded, ChannelSelectionOf(param.Ctx))
 			if errors.Is(groupErr, model.ErrChannelHardRateLimited) {
 				hardLimited = true
 			}
@@ -198,7 +211,7 @@ func selectRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, er
 			break
 		}
 	} else {
-		channel, err = model.GetRandomSatisfiedChannelExcluding(param.TokenGroup, param.ModelName, param.GetRetry(), param.RequestPath, excluded)
+		channel, err = model.GetRandomSatisfiedChannelSelecting(param.TokenGroup, param.ModelName, param.GetRetry(), param.RequestPath, excluded, ChannelSelectionOf(param.Ctx))
 		if err != nil {
 			return nil, param.TokenGroup, err
 		}

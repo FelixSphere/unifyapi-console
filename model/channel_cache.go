@@ -103,6 +103,8 @@ func InitChannelCache() {
 	channelsIDM = newChannelId2channel
 	channel2advancedCustomConfig = newChannel2advancedCustomConfig
 	channelSyncLock.Unlock()
+	// UNIFYAPI-FORK: a channel that was disabled or deleted has no breaker.
+	pruneChannelBreakers(newChannelId2channel)
 	// Lock ordering: InvalidatePricingCache acquires updatePricingLock, and
 	// GetPricing (holding updatePricingLock) nests channelSyncLock.RLock via
 	// loadPricingAdvancedCustomConfigs. channelSyncLock MUST be released before
@@ -127,6 +129,14 @@ func GetRandomSatisfiedChannel(group string, model string, retry int, requestPat
 // channels this request's user has used up their allowance on. UNIFYAPI-FORK:
 // see unifyapi_channel_user_rate_limit.go.
 func GetRandomSatisfiedChannelExcluding(group string, model string, retry int, requestPath string, userLimited map[int]struct{}) (*Channel, error) {
+	return GetRandomSatisfiedChannelSelecting(group, model, retry, requestPath, userLimited, nil)
+}
+
+// GetRandomSatisfiedChannelSelecting is GetRandomSatisfiedChannelExcluding
+// that also leaves out the channels the request must avoid and the ones whose
+// circuit breaker is open, and reports what it left out in selection (which
+// may be nil). UNIFYAPI-FORK: see unifyapi_channel_breaker.go.
+func GetRandomSatisfiedChannelSelecting(group string, model string, retry int, requestPath string, userLimited map[int]struct{}, selection *ChannelSelection) (*Channel, error) {
 	// if memory cache is disabled, get channel directly from database
 	if !common.MemoryCacheEnabled {
 		return GetChannel(group, model, retry, requestPath)
@@ -159,6 +169,13 @@ func GetRandomSatisfiedChannelExcluding(group string, model string, retry int, r
 	// to the best priority that can still take it without needing a retry.
 	if channels = dropChannelIds(channels, userLimited); len(channels) == 0 {
 		return nil, ErrChannelUserRateLimited
+	}
+	// UNIFYAPI-FORK: nor one the request has to avoid or whose breaker is
+	// open. The candidates are still only this group's channels for this
+	// model, so what is served cannot change to another model.
+	var selectionErr error
+	if channels, selectionErr = applyChannelSelection(channels, selection); selectionErr != nil {
+		return nil, selectionErr
 	}
 
 	if len(channels) == 1 {

@@ -37,6 +37,11 @@ func attachSLAOutcome(ctx *gin.Context, other map[string]interface{}) {
 	streamError := false
 	if streamStatus, ok := other["stream_status"].(map[string]interface{}); ok {
 		streamError = streamStatus["status"] != "ok"
+		// A caller who left mid-stream is not an upstream failure, which
+		// matters to sla.degraded.
+		if streamStatus["end_reason"] == "client_gone" {
+			outcome.NoteStreamEndedByCaller()
+		}
 	}
 	other["sla"] = outcome.Record(outcome.ClaimFinal(), status, streamError, "")
 }

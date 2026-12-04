@@ -445,7 +445,7 @@ func TestRequestsWeRefuseInsideTheRelayGetAFinalRowThatSaysWhy(t *testing.T) {
 				})
 			},
 			body:      `{"model":"gpt-4o","messages":[{"role":"user","content":"say forbiddenword"}]}`,
-			status:    http.StatusInternalServerError,
+			status:    http.StatusBadRequest,
 			refusedBy: common.SLARefusedContentFilter,
 		},
 	} {
