@@ -115,12 +115,48 @@ func TestAFinalRecordAlwaysCarriesEveryKey(t *testing.T) {
 	var decoded map[string]any
 	require.NoError(t, Unmarshal(encoded, &decoded))
 	for _, key := range []string{"final", "status", "stream_error", "attempts", "channels", "switched", "upstream_status",
-		"upstream_kind", "upstream_model", "total_ms", "upstream_ms", "gateway_ms", "refused_by"} {
+		"upstream_kind", "upstream_model", "total_ms", "upstream_ms", "gateway_ms", "refused_by",
+		"last_upstream_status", "last_upstream_kind"} {
 		assert.Contains(t, decoded, key)
 	}
-	assert.Len(t, decoded, 13)
+	assert.Len(t, decoded, 15, "panic appears only on the row of a request that panicked")
+	assert.Nil(t, decoded["last_upstream_status"])
+	assert.Nil(t, decoded["last_upstream_kind"])
 	assert.Equal(t, []any{}, decoded["channels"], "an empty list, not null")
 	assert.Nil(t, decoded["upstream_status"])
 	assert.Nil(t, decoded["gateway_ms"])
 	assert.Equal(t, SLARefusedAuth, decoded["refused_by"])
+}
+
+func TestARefusalAfterAnAttemptDescribesItsOwnStepAndKeepsTheAttempt(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	outcome := SLAOutcomeOf(c)
+	outcome.BeginAttempt(7)
+	outcome.UpstreamSent("vendor/model-a")
+	outcome.UpstreamAnswered(http.StatusInternalServerError, nil, false, 20*time.Millisecond)
+	outcome.AttemptFailed("vendor/model-a")
+	outcome.EndedOnOwnStep()
+
+	record := outcome.Record(true, http.StatusTooManyRequests, false, SLARefusedRateLimitChannel)
+	assert.Equal(t, SLAUpstreamNotSent, record.UpstreamKind)
+	assert.Nil(t, record.UpstreamStatus)
+	require.NotNil(t, record.LastUpstreamStatus)
+	assert.Equal(t, http.StatusInternalServerError, *record.LastUpstreamStatus)
+	require.NotNil(t, record.LastUpstreamKind)
+	assert.Equal(t, SLAUpstreamHTTPError, *record.LastUpstreamKind)
+	assert.Equal(t, 1, record.Attempts)
+
+	// A transport failure has a kind and no status.
+	c, _ = gin.CreateTestContext(httptest.NewRecorder())
+	outcome = SLAOutcomeOf(c)
+	outcome.BeginAttempt(7)
+	outcome.UpstreamSent("vendor/model-a")
+	outcome.UpstreamAnswered(0, context.DeadlineExceeded, false, time.Second)
+	outcome.BeginAttempt(8) // chosen, then stopped before sending
+	record = outcome.Record(true, http.StatusBadRequest, false, SLARefusedBadRequest)
+	assert.Equal(t, SLAUpstreamNotSent, record.UpstreamKind)
+	assert.Nil(t, record.LastUpstreamStatus)
+	require.NotNil(t, record.LastUpstreamKind)
+	assert.Equal(t, SLAUpstreamTimeout, *record.LastUpstreamKind)
 }

@@ -584,7 +584,11 @@ failed after its 200; `status` stays 200), `attempts`, `channels`, `switched`,
 headers, summed over attempts), `gateway_ms` (request received to first
 upstream send) and `refused_by` (`auth`, `balance`, `bad_request`,
 `rate_limit_user`, `rate_limit_channel`, `content_filter`, `overload`,
-`no_channel`; `maintenance` and `degraded` are reserved and unset). Error rows
+`no_channel`; `maintenance` and `degraded` are reserved and unset),
+`last_upstream_status` / `last_upstream_kind` (the last attempt that was
+actually sent; they differ from `upstream_*` only when the request ended on a
+step of ours that sent nothing, which then reads `not_sent` / null) and, only
+on the row of a request that ended in a recovered panic, `panic: true`. Error rows
 of attempts that were followed by another carry `final: false`. A user's own
 log view drops `channels` and `upstream_model` (`model/log.go`). Code:
 `common/unifyapi_sla_outcome.go`, `controller/unifyapi_sla_outcome.go`,
@@ -602,15 +606,15 @@ distinct keys a minute per process.
 **No request or response content.** Error text kept on a row (`content`,
 `admin_info.upstream_error`, `stream_status` messages) goes through
 `common.ScrubErrorTextForStorage`: quoted spans are removed unless they are a
-single identifier-like token, long unbroken runs are removed, and the text is
-cut to 400 characters. The client still receives the upstream's own words.
+single identifier-like token, long unbroken runs of ASCII letters, digits and
+base64/URL punctuation are removed, and the text is cut to 400 characters. The client still receives the upstream's own words.
 `DEBUG=true` no longer logs bodies or SQL parameters; that needs
 `UNSAFE_LOG_REQUEST_AND_RESPONSE_BODIES=true` as well, which logs a warning
 at startup (`common/unifyapi_log_content_guard.go`,
 `logger/unifyapi_debug_bodies.go`).
 
 **Retention.** Option `LogRetentionDays` (0 = keep forever, the default;
-otherwise at least 30). When set, the scheduled system task `log_retention`
+otherwise 30 to 3650; anything else, saved or read from the table, is off). When set, the scheduled system task `log_retention`
 deletes `logs` rows of every type older than that, every 6 hours, 500 rows at
 a time with a one-second pause, stopping early when host CPU is at 60% or
 after 1,200 batches (`controller/unifyapi_log_retention_task.go`,
@@ -622,4 +626,6 @@ Touch points in upstream files, all marked `UNIFYAPI-FORK`:
 `middleware/request-id.go`, `middleware/performance.go`, `model/log.go`,
 `model/option.go`, `model/system_task.go`, `model/gorm_logger.go`,
 `controller/system_task_handlers.go`, `logger/logger.go`, `common/init.go`,
-`main.go`, `relay/compatible_handler.go`, `relay/channel/ollama/stream.go`.
+`main.go` (also the panic recovery, which writes the final row of a relay
+request that panicked), `middleware/recover.go`, `relay/compatible_handler.go`,
+`relay/channel/ollama/stream.go`.

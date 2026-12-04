@@ -295,6 +295,8 @@ func TestWhenEveryAttemptFailsOnlyTheLastRowIsFinal(t *testing.T) {
 	assert.Equal(t, common.SLAUpstreamHTTPError, last.SLA["upstream_kind"])
 	assert.Equal(t, "gpt-4o", last.SLA["upstream_model"])
 	assert.Nil(t, last.SLA["refused_by"], "the upstream failed; we did not refuse")
+	assert.EqualValues(t, 502, last.SLA["last_upstream_status"], "the same as upstream_status when the last step was sent")
+	assert.Equal(t, common.SLAUpstreamHTTPError, last.SLA["last_upstream_kind"])
 	assert.Equal(t, false, last.SLA["stream_error"])
 	assert.Len(t, finalRows(rows), 1)
 }
@@ -470,6 +472,8 @@ func TestRequestsWeRefuseInsideTheRelayGetAFinalRowThatSaysWhy(t *testing.T) {
 			assert.Equal(t, common.SLAUpstreamNotSent, row.SLA["upstream_kind"])
 			assert.Nil(t, row.SLA["upstream_status"])
 			assert.Nil(t, row.SLA["gateway_ms"], "nothing was sent, so there is no time-before-sending")
+			assert.Nil(t, row.SLA["last_upstream_status"], "no attempt was ever sent")
+			assert.Nil(t, row.SLA["last_upstream_kind"])
 			assert.Equal(t, tc.refusedBy, row.SLA["refused_by"])
 			assert.NotContains(t, row.Content, "forbiddenword")
 		})
@@ -498,6 +502,61 @@ func TestARetryThatFindsOnlyAFullChannelIsRefusedByTheChannelLimit(t *testing.T)
 	assert.EqualValues(t, 429, refusal.SLA["status"])
 	assert.EqualValues(t, 1, refusal.SLA["attempts"])
 	assert.Equal(t, common.SLARefusedRateLimitChannel, refusal.SLA["refused_by"])
-	assert.EqualValues(t, 500, refusal.SLA["upstream_status"], "the last answer an upstream gave")
+	// The final step is our refusal and sent nothing, so the row says that of
+	// itself; what attempt 1 got is kept beside it, not mixed into it.
+	assert.Equal(t, common.SLAUpstreamNotSent, refusal.SLA["upstream_kind"])
+	assert.Nil(t, refusal.SLA["upstream_status"])
+	assert.EqualValues(t, 500, refusal.SLA["last_upstream_status"], "the last answer an upstream gave")
+	assert.Equal(t, common.SLAUpstreamHTTPError, refusal.SLA["last_upstream_kind"])
+	assert.EqualValues(t, 500, attempt.SLA["upstream_status"], "and the attempt's own row still has it")
 	assert.Nil(t, refusal.Other["rejected"], "an attempt was made, so this is not a pre-relay refusal")
+}
+
+func TestARelayThatPanicsStillWritesItsFinalRow(t *testing.T) {
+	upstream := newSLAUpstream(t, func(http.ResponseWriter, *http.Request) {
+		// Reached, then the relay blows up reading what it sent: stands in
+		// for any nil dereference inside an adaptor.
+	})
+	f := setupSLAFixture(t, upstream.server.URL)
+	engine := gin.New()
+	// The same recovery main.go installs, outermost.
+	engine.Use(gin.CustomRecovery(func(c *gin.Context, err any) {
+		middleware.RecordRelayPanic(c, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": gin.H{"type": "new_api_panic"}})
+	}))
+	engine.Use(middleware.RequestId())
+	engine.POST("/v1/chat/completions", middleware.TokenAuth(), middleware.Distribute(), func(c *gin.Context) {
+		common.SLAOutcomeOf(c).BeginAttempt(9401)
+		panic(fmt.Sprintf("nil map while handling prompt %q", "what is the home address of Wanjiru Kamau"))
+	})
+	f.engine = engine
+
+	response := f.send(t, slaChatBody)
+	require.Equal(t, http.StatusInternalServerError, response.Code)
+
+	rows := f.rows(t)
+	require.Len(t, rows, 1, "a panic used to leave no row at all")
+	row := rows[0]
+	assert.Equal(t, model.LogTypeError, row.Type)
+	assert.Equal(t, true, row.SLA["final"])
+	assert.Equal(t, true, row.SLA["panic"])
+	assert.EqualValues(t, 500, row.SLA["status"])
+	assert.EqualValues(t, 1, row.SLA["attempts"])
+	assert.Equal(t, common.SLAUpstreamNotSent, row.SLA["upstream_kind"])
+	assert.Nil(t, row.SLA["refused_by"], "a crash is a fault of ours, not a refusal")
+	assert.Equal(t, "panic", row.Other["error_code"])
+	assert.Nil(t, row.Other["rejected"])
+	assert.Contains(t, row.Content, "status_code=500, panic: nil map while handling prompt")
+	assert.NotContains(t, row.Content, "Wanjiru", "what the panic value quoted is not kept")
+}
+
+func TestAnOrdinaryRowHasNoPanicKey(t *testing.T) {
+	upstream := newSLAUpstream(t, slaAnswerOK)
+	f := setupSLAFixture(t, upstream.server.URL)
+	require.Equal(t, http.StatusOK, f.send(t, slaChatBody).Code)
+	rows := f.rows(t)
+	require.Len(t, rows, 1)
+	assert.NotContains(t, rows[0].SLA, "panic")
+	assert.EqualValues(t, 200, rows[0].SLA["last_upstream_status"])
+	assert.Equal(t, common.SLAUpstreamOK, rows[0].SLA["last_upstream_kind"])
 }

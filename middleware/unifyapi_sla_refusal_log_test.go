@@ -219,3 +219,56 @@ func TestNoRefusalCountRowsWhenErrorRowsAreOff(t *testing.T) {
 	flushRefusalCounts()
 	assert.Empty(t, f.logs(t))
 }
+
+func TestRecordingAPanicNeverPanicsAndOnlyWritesForARelayRequest(t *testing.T) {
+	f := setupRejectedLogFixture(t)
+	isolateRefusalCounts(t)
+	gin.SetMode(gin.TestMode)
+
+	assert.NotPanics(t, func() { RecordRelayPanic(nil, "boom") })
+
+	bare, _ := gin.CreateTestContext(httptest.NewRecorder())
+	assert.NotPanics(t, func() { RecordRelayPanic(bare, "boom") }, "a context with no request")
+
+	notRelay, _ := gin.CreateTestContext(httptest.NewRecorder())
+	notRelay.Request = httptest.NewRequest(http.MethodGet, "/api/status", nil)
+	RecordRelayPanic(notRelay, "boom")
+	assert.Empty(t, f.logs(t), "a panic outside the relay has no outcome and writes no usage-log row")
+
+	relay, _ := gin.CreateTestContext(httptest.NewRecorder())
+	relay.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	common.SLAOutcomeOf(relay)
+	// A write that itself blows up must not escape the recover handler.
+	previousWrite := runRejectedRequestLogWrite
+	runRejectedRequestLogWrite = func(func()) { panic("the log write failed") }
+	assert.NotPanics(t, func() { RecordRelayPanic(relay, "boom") })
+	runRejectedRequestLogWrite = previousWrite
+
+	again, _ := gin.CreateTestContext(httptest.NewRecorder())
+	again.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	common.SLAOutcomeOf(again)
+	RecordRelayPanic(again, "boom")
+	RecordRelayPanic(again, "boom")
+	rows := f.logs(t)
+	require.Len(t, rows, 1, "one final row, however often the handler is reached")
+	assert.Equal(t, true, slaOf(t, rows[0])["panic"])
+}
+
+func TestTheUnwiredRelayPanicMiddlewareWritesTheRowToo(t *testing.T) {
+	f := setupRejectedLogFixture(t)
+	isolateRefusalCounts(t)
+	engine := gin.New()
+	engine.POST("/v1/chat/completions", RelayPanicRecover(), func(c *gin.Context) {
+		common.SLAOutcomeOf(c)
+		panic("boom")
+	})
+	recorder := httptest.NewRecorder()
+	engine.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil))
+	require.Equal(t, http.StatusInternalServerError, recorder.Code)
+	rows := f.logs(t)
+	require.Len(t, rows, 1)
+	sla := slaOf(t, rows[0])
+	assert.Equal(t, true, sla["final"])
+	assert.Equal(t, true, sla["panic"])
+	assert.EqualValues(t, http.StatusInternalServerError, sla["status"])
+}

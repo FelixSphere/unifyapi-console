@@ -67,9 +67,9 @@ const (
 	SLARefusedDegraded    = "degraded"
 )
 
-// SLARecord is the `other.sla` object of a final row. Every key is always
-// present so a success row and a failure row have the same shape; a value
-// that does not apply is null.
+// SLARecord is the `other.sla` object of a final row. Every key but panic is
+// always present so a success row and a failure row have the same shape; a
+// value that does not apply is null.
 type SLARecord struct {
 	Final          bool    `json:"final"`
 	Status         int     `json:"status"`
@@ -84,6 +84,14 @@ type SLARecord struct {
 	UpstreamMs     *int64  `json:"upstream_ms"`
 	GatewayMs      *int64  `json:"gateway_ms"`
 	RefusedBy      *string `json:"refused_by"`
+	// The last attempt that was actually sent upstream. They equal
+	// upstream_status / upstream_kind unless the request ended on a step of
+	// our own after an earlier attempt, e.g. a retry that found no channel.
+	LastUpstreamStatus *int    `json:"last_upstream_status"`
+	LastUpstreamKind   *string `json:"last_upstream_kind"`
+	// Panic is present, and true, only on the row written for a request that
+	// ended in a recovered panic.
+	Panic bool `json:"panic,omitempty"`
 }
 
 // SLAAttemptRecord is the `other.sla` object of an attempt's error row that is
@@ -106,6 +114,9 @@ type SLAOutcome struct {
 	upstreamKind   string
 	upstreamModel  string
 	finalClaimed   bool
+	// What the last attempt that reached an upstream came to; never reset.
+	lastSentStatus int
+	lastSentKind   string
 }
 
 // SLAOutcomeOf returns the request's outcome, creating it on first use.
@@ -176,6 +187,7 @@ func (o *SLAOutcome) UpstreamAnswered(status int, err error, clientGone bool, wa
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.upstreamWait += waited
+	defer func() { o.lastSentStatus, o.lastSentKind = o.upstreamStatus, o.upstreamKind }()
 	if err != nil {
 		o.upstreamStatus = 0
 		o.upstreamKind = ClassifyUpstreamTransportError(err, clientGone)
@@ -189,6 +201,20 @@ func (o *SLAOutcome) UpstreamAnswered(status int, err error, clientGone bool, wa
 	o.upstreamKind = SLAUpstreamOK
 }
 
+// EndedOnOwnStep is called when the request ends with an answer of our own
+// on a step that sent nothing: before any attempt, or after one when the next
+// channel could not be chosen. The final row then describes that step, and
+// the attempt before it is kept in last_upstream_*.
+func (o *SLAOutcome) EndedOnOwnStep() {
+	if o == nil {
+		return
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.upstreamStatus = 0
+	o.upstreamKind = SLAUpstreamNotSent
+}
+
 // AttemptFailed is called when an attempt ended in an error. An attempt whose
 // upstream answered below 400 failed on what came back, not on the status.
 func (o *SLAOutcome) AttemptFailed(upstreamModel string) {
@@ -199,6 +225,7 @@ func (o *SLAOutcome) AttemptFailed(upstreamModel string) {
 	defer o.mu.Unlock()
 	if o.upstreamKind == SLAUpstreamOK {
 		o.upstreamKind = SLAUpstreamBadResponse
+		o.lastSentKind = SLAUpstreamBadResponse
 	}
 	if o.upstreamModel == "" {
 		o.upstreamModel = upstreamModel
@@ -219,6 +246,7 @@ func (o *SLAOutcome) AttemptReportedUpstreamStatus(status int) {
 	}
 	o.upstreamStatus = status
 	o.upstreamKind = SLAUpstreamHTTPError
+	o.lastSentStatus, o.lastSentKind = status, SLAUpstreamHTTPError
 }
 
 // UpstreamKind is how the current attempt stands.
@@ -305,6 +333,15 @@ func (o *SLAOutcome) Record(final bool, status int, streamError bool, refusedBy 
 	}
 	if refusedBy != "" {
 		record.RefusedBy = GetPointer(refusedBy)
+	}
+	if o.lastSentStatus > 0 {
+		record.LastUpstreamStatus = GetPointer(o.lastSentStatus)
+	}
+	if o.lastSentKind != "" {
+		record.LastUpstreamKind = GetPointer(o.lastSentKind)
+	} else if record.UpstreamKind == SLAUpstreamOK {
+		// The adaptor-with-its-own-client success, as above.
+		record.LastUpstreamKind = GetPointer(SLAUpstreamOK)
 	}
 	return record
 }

@@ -117,9 +117,16 @@ func PurgeExpiredLogs(ctx context.Context, run LogRetentionRun) (LogRetentionRes
 	}
 }
 
-// RecordLogRetentionAudit leaves a system row saying what a run removed.
+// RecordLogRetentionAudit leaves a system row saying what a run removed. It
+// belongs to no user, so there is no username to look up.
 func RecordLogRetentionAudit(retentionDays int, result LogRetentionResult) {
-	RecordLog(0, LogTypeSystem, fmt.Sprintf(
-		"log retention: deleted %d log rows older than %d days in %d batches (%s)",
-		result.Deleted, retentionDays, result.Batches, result.Stopped))
+	row := &Log{
+		CreatedAt: common.GetTimestamp(),
+		Type:      LogTypeSystem,
+		Content: fmt.Sprintf("log retention: deleted %d log rows older than %d days in %d batches (%s)",
+			result.Deleted, retentionDays, result.Batches, result.Stopped),
+	}
+	if err := createLog(row); err != nil {
+		common.SysError("log retention: audit row not written: " + err.Error())
+	}
 }

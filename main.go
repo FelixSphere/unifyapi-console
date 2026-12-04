@@ -216,6 +216,9 @@ func main() {
 	}
 	server.Use(gin.CustomRecovery(func(c *gin.Context, err any) {
 		common.SysLog(fmt.Sprintf("panic detected: %v", err))
+		// UNIFYAPI-FORK: a relay request that panics is answered 500 here, so
+		// it gets its final log row here. A no-op for any other route.
+		middleware.RecordRelayPanic(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": gin.H{
 				"message": fmt.Sprintf("Panic detected, error: %v. Please submit a issue here: https://github.com/Calcium-Ion/new-api", err),

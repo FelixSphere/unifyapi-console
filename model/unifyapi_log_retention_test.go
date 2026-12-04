@@ -147,6 +147,8 @@ func TestTheRetentionOptionIsValidatedOnSaveAndFailsClosedOnLoad(t *testing.T) {
 	assert.Error(t, validateOptionValue(common.LogRetentionDaysOptionKey, "-1"))
 	assert.NoError(t, validateOptionValue(common.LogRetentionDaysOptionKey, "0"))
 	assert.NoError(t, validateOptionValue(common.LogRetentionDaysOptionKey, "180"))
+	assert.Error(t, validateOptionValue(common.LogRetentionDaysOptionKey, "106752"), "the first value that overflowed the cutoff")
+	assert.Error(t, validateOptionValue(common.LogRetentionDaysOptionKey, "3651"))
 
 	require.NoError(t, updateOptionMapLocked(common.LogRetentionDaysOptionKey, "180"))
 	assert.Equal(t, 180, common.LogRetentionDays)
@@ -154,6 +156,12 @@ func TestTheRetentionOptionIsValidatedOnSaveAndFailsClosedOnLoad(t *testing.T) {
 	// would have refused must not switch on a short retention.
 	require.NoError(t, updateOptionMapLocked(common.LogRetentionDaysOptionKey, "3"))
 	assert.Zero(t, common.LogRetentionDays)
+	// Nor may a huge one: 200000 days used to compute a cutoff in the future.
+	for _, tooLong := range []string{"106752", "200000", "999999"} {
+		require.NoError(t, updateOptionMapLocked(common.LogRetentionDaysOptionKey, "180"))
+		require.NoError(t, updateOptionMapLocked(common.LogRetentionDaysOptionKey, tooLong))
+		assert.Zero(t, common.LogRetentionDays, "%s read from the table means off, never delete", tooLong)
+	}
 }
 
 func TestAUsersLogViewDoesNotNameTheUpstreamInSLA(t *testing.T) {

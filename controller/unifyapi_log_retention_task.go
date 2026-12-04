@@ -43,7 +43,7 @@ type logRetentionHandler struct{}
 func (logRetentionHandler) Type() string { return model.SystemTaskTypeLogRetention }
 
 func (logRetentionHandler) Enabled() bool {
-	return common.LogRetentionDays >= common.LogRetentionMinDays
+	return common.LogRetentionDays >= common.LogRetentionMinDays && common.LogRetentionDays <= common.LogRetentionMaxDays
 }
 
 func (logRetentionHandler) Interval() time.Duration { return logRetentionInterval }
@@ -58,8 +58,16 @@ func (logRetentionHandler) Run(ctx context.Context, task *model.SystemTask, runn
 		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusSucceeded, map[string]any{"skipped": "retention is off"}, nil)
 		return
 	}
+	// The variable can be set by anything in the process, so the cutoff is
+	// validated here and not only where the option is saved.
+	cutoff, cutoffErr := common.LogRetentionCutoff(time.Now().Unix(), days)
+	if cutoffErr != nil {
+		common.SysError("log retention: " + cutoffErr.Error())
+		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, nil, cutoffErr)
+		return
+	}
 	result, err := model.PurgeExpiredLogs(ctx, model.LogRetentionRun{
-		CutoffTimestamp: time.Now().Add(-time.Duration(days) * 24 * time.Hour).Unix(),
+		CutoffTimestamp: cutoff,
 		BatchSize:       logRetentionBatchSize,
 		MaxBatches:      logRetentionMaxBatches,
 		Pause:           logRetentionPause,

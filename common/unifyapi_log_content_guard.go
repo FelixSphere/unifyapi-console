@@ -83,7 +83,8 @@ var storedErrorQuotePairs = map[rune]rune{
 //     `Unknown parameter: 'max_tokenz'` keeps the name. An opening quote with
 //     no closing one removes everything after it, and a quoted document
 //     nested in another (escaped quotes) is removed as one span.
-//  2. Any unbroken run of 80 or more non-space characters is removed.
+//  2. Any unbroken run of 80 or more characters that are all ASCII letters,
+//     digits or base64/URL punctuation is removed (encoded data).
 //  3. The result is cut to StoredErrorTextLimit runes.
 //
 // What it cannot do: an upstream that echoes request text without quoting it
@@ -140,7 +141,7 @@ func ScrubErrorTextForStorage(text string) string {
 
 	fields := strings.Split(out.String(), " ")
 	for i, field := range fields {
-		if n := len([]rune(field)); n >= storedErrorOpaqueRunLimit {
+		if n := len([]rune(field)); n >= storedErrorOpaqueRunLimit && isEncodedRun(field) {
 			fields[i] = redactedMarker(n)
 		}
 	}
@@ -149,6 +150,22 @@ func ScrubErrorTextForStorage(text string) string {
 		return string(scrubbed)
 	}
 	return fmt.Sprintf("%s...[truncated %d chars]", string(scrubbed[:StoredErrorTextLimit]), len(scrubbed)-StoredErrorTextLimit)
+}
+
+// isEncodedRun reports whether a space-free run looks like encoded data:
+// ASCII letters and digits with the punctuation of base64, hex and URLs. A
+// sentence in a script written without spaces (Chinese, Japanese) is long and
+// unbroken too, and is not data; it is left to the quote rule and the cut.
+func isEncodedRun(run string) bool {
+	for _, r := range run {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case strings.ContainsRune("+/=_-.:;,%&?#~@", r):
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func redactedMarker(n int) string {

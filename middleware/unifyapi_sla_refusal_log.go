@@ -100,44 +100,104 @@ func RecordFinalRelayError(c *gin.Context, apiErr *types.NewAPIError, duringAtte
 	if !outcome.ClaimFinal() {
 		return
 	}
+	// An answer of our own on a step that sent nothing: the row describes
+	// that step, and what an earlier attempt got stays in last_upstream_*.
+	if !duringAttempt {
+		outcome.EndedOnOwnStep()
+	}
 	status := apiErr.StatusCode
 	code := string(apiErr.GetErrorCode())
 	refusedBy := ""
-	if !duringAttempt || outcome.UpstreamKind() == common.SLAUpstreamNotSent {
+	if outcome.UpstreamKind() == common.SLAUpstreamNotSent {
 		refusedBy = SLARefusedBy(c, status, code)
 	}
+	writeFinalRelayRow(c, outcome, finalRelayRow{
+		status:    status,
+		code:      code,
+		errorType: string(apiErr.GetErrorType()),
+		content:   apiErr.MaskSensitiveErrorWithStatusCode(),
+		refusedBy: refusedBy,
+		rejected:  outcome.Attempts() == 0,
+	})
+}
+
+// RecordRelayPanic writes the final row of a relay request that ended in a
+// recovered panic: the client was sent a 500 and, before this, nothing in
+// `logs` said so. It does nothing for a request the relay had not taken (no
+// outcome), or one whose final row is already written.
+//
+// It runs inside a recover handler, so it must not be able to panic itself,
+// and it keeps nothing of the panic value but a scrubbed, bounded message:
+// a panic can carry whatever the code was holding.
+func RecordRelayPanic(c *gin.Context, recovered any) {
+	defer func() {
+		if r := recover(); r != nil {
+			common.SysError(fmt.Sprintf("relay panic log: record panicked: %v", r))
+		}
+	}()
+	if !constant.ErrorLogEnabled || c == nil || c.Request == nil || c.Request.URL == nil {
+		return
+	}
+	outcome := common.ExistingSLAOutcome(c)
+	if outcome == nil || !outcome.ClaimFinal() {
+		return
+	}
+	writeFinalRelayRow(c, outcome, finalRelayRow{
+		status:    http.StatusInternalServerError,
+		code:      relayPanicErrorCode,
+		errorType: "new_api_panic",
+		content:   fmt.Sprintf("status_code=%d, panic: %v", http.StatusInternalServerError, recovered),
+		panicked:  true,
+	})
+}
+
+const relayPanicErrorCode = "panic"
+
+type finalRelayRow struct {
+	status    int
+	code      string
+	errorType string
+	content   string
+	refusedBy string
+	rejected  bool
+	panicked  bool
+}
+
+func writeFinalRelayRow(c *gin.Context, outcome *common.SLAOutcome, final finalRelayRow) {
 	key := refusalCountKey{
 		userId:    c.GetInt("id"),
 		tokenId:   c.GetInt("token_id"),
 		tokenName: c.GetString("token_name"),
 		model:     c.GetString("original_model"),
 		group:     c.GetString("group"),
-		status:    status,
-		code:      code,
-		refusedBy: refusedBy,
+		status:    final.status,
+		code:      final.code,
+		refusedBy: final.refusedBy,
 	}
 	if !rejectedRequestLogs.allow(key.tokenId, rejectedRequestLogClock()) {
 		refusalCounts.add(key)
 		return
 	}
+	sla := outcome.Record(true, final.status, false, final.refusedBy)
+	sla.Panic = final.panicked
 	other := map[string]interface{}{
-		"error_type":   apiErr.GetErrorType(),
-		"error_code":   code,
-		"status_code":  status,
+		"error_type":   final.errorType,
+		"error_code":   final.code,
+		"status_code":  final.status,
 		"request_path": c.Request.URL.Path,
-		"sla":          outcome.Record(true, status, false, refusedBy),
+		"sla":          sla,
 	}
-	if outcome.Attempts() == 0 {
+	if final.rejected {
 		other["rejected"] = true
-	} else {
-		other["admin_info"] = map[string]interface{}{"use_channel": c.GetStringSlice("use_channel")}
+	} else if used := c.GetStringSlice("use_channel"); len(used) > 0 {
+		other["admin_info"] = map[string]interface{}{"use_channel": used}
 	}
 	row := &model.Log{
 		UserId:    key.userId,
 		Username:  c.GetString("username"),
 		CreatedAt: common.GetTimestamp(),
 		Type:      model.LogTypeError,
-		Content:   common.ScrubErrorTextForStorage(apiErr.MaskSensitiveErrorWithStatusCode()),
+		Content:   common.ScrubErrorTextForStorage(final.content),
 		TokenName: key.tokenName,
 		TokenId:   key.tokenId,
 		ModelName: key.model,
