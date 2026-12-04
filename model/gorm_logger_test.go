@@ -76,9 +76,13 @@ func TestSanitizeDBErrorKeepsNonDriverErrors(t *testing.T) {
 
 // 保护契约:经 gorm 真实链路,错误日志同时满足 SQL 参数化、驱动错误脱敏、
 // 调用点归因到业务代码;DEBUG=true 恢复参数值与错误原文。
+//
+// UNIFYAPI-FORK: DEBUG=true alone no longer restores them. SQL parameters
+// carry log rows and task prompts, so they come back only together with
+// UNSAFE_LOG_REQUEST_AND_RESPONSE_BODIES=true (common.BodyLoggingAllowed).
 func TestGormLoggerEndToEndSanitizedOutput(t *testing.T) {
-	previousDebug := common.DebugEnabled
-	t.Cleanup(func() { common.DebugEnabled = previousDebug })
+	previousDebug, previousUnsafe := common.DebugEnabled, common.UnsafeBodyLoggingEnabled
+	t.Cleanup(func() { common.DebugEnabled, common.UnsafeBodyLoggingEnabled = previousDebug, previousUnsafe })
 
 	execQuery := func() string {
 		var buf bytes.Buffer
@@ -95,7 +99,13 @@ func TestGormLoggerEndToEndSanitizedOutput(t *testing.T) {
 	assert.Contains(t, out, "sqlite error")
 	assert.Contains(t, out, "gorm_logger_test.go")
 
-	common.DebugEnabled = true
+	common.DebugEnabled, common.UnsafeBodyLoggingEnabled = true, false
+	debugOnlyOut := execQuery()
+	assert.Contains(t, debugOnlyOut, "k = ?")
+	assert.NotContains(t, debugOnlyOut, "secret-value")
+	assert.Contains(t, debugOnlyOut, "sqlite error")
+
+	common.DebugEnabled, common.UnsafeBodyLoggingEnabled = true, true
 	debugOut := execQuery()
 	assert.Contains(t, debugOut, "secret-value")
 	assert.Contains(t, debugOut, "no such table")
