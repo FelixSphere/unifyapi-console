@@ -246,8 +246,8 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 	}()
 
 	// UNIFYAPI-FORK: the retry count, status list and backoff this request
-	// goes by, and the gateway timeout a retry is trying to get around. See
-	// controller/unifyapi_retry_policy.go.
+	// goes by, and the upstream error to fall back to once a gateway timeout
+	// has limited it to unused channels. See controller/unifyapi_retry_policy.go.
 	retryPolicy := retryPolicyFor(c)
 	var gatewayTimeout *types.NewAPIError
 	attempted := map[int]struct{}{}
@@ -334,8 +334,11 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			break
 		}
 		// UNIFYAPI-FORK: see the top of the loop, and the backoff.
-		gatewayTimeout = nil
-		if operation_setting.IsGatewayTimeoutStatus(newAPIError.StatusCode) {
+		// Once one channel has timed out the request only moves on to
+		// channels it has not used, and what it falls back to is the latest
+		// upstream error. Never entered unless the policy turned it on.
+		if gatewayTimeout != nil ||
+			(retryPolicy.RetryGatewayTimeoutOnOtherChannel && operation_setting.IsGatewayTimeoutStatus(newAPIError.StatusCode)) {
 			gatewayTimeout = newAPIError
 			service.AvoidChannelsOnRetry(c, lo.Keys(attempted)...)
 		}

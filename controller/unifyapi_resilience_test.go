@@ -188,6 +188,18 @@ func TestAGatewayTimeoutIsRetriedOnAnotherChannelOnlyWhenConfigured(t *testing.T
 		assert.Len(t, finalRows(f.rows(t)), 1)
 	})
 
+	t.Run("a later channel fails another way and nothing unused is left", func(t *testing.T) {
+		first := newSLAUpstream(t, slaAnswerError(http.StatusGatewayTimeout, upstream5xxBody))
+		second := newSLAUpstream(t, slaAnswerError(http.StatusBadGateway, upstream5xxBody))
+		f := setupSLAFixture(t, first.server.URL, second.server.URL)
+
+		response := f.send(t, slaChatBody)
+		assert.Equal(t, http.StatusBadGateway, response.Code, "the latest upstream answer, not a no-channel error of ours")
+		assert.Equal(t, 1, first.calls)
+		assert.Equal(t, 1, second.calls, "after a timeout no channel is tried twice")
+		assert.Len(t, finalRows(f.rows(t)), 1)
+	})
+
 	t.Run("the only channel", func(t *testing.T) {
 		only := newSLAUpstream(t, slaAnswerError(http.StatusGatewayTimeout, upstream5xxBody))
 		f := setupSLAFixture(t, only.server.URL)
