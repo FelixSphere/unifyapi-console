@@ -206,6 +206,15 @@ func formatUserLogs(logs []*Log, startIdx int, showIp bool) {
 			// the user asked for.
 			delete(otherMap, "is_model_mapped")
 			delete(otherMap, "upstream_model_name")
+			// UNIFYAPI-FORK: the same for other.sla. Which channels were
+			// tried and the model id sent upstream say who the upstream is;
+			// the outcome itself (status, attempts, switched, timings,
+			// upstream_status, upstream_kind, refused_by) is the customer's
+			// own request and stays.
+			if sla, ok := otherMap["sla"].(map[string]interface{}); ok {
+				delete(sla, "channels")
+				delete(sla, "upstream_model")
+			}
 			// delete(otherMap, "reject_reason")
 			// delete(otherMap, "stream_status")
 		}

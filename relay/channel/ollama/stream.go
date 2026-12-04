@@ -210,7 +210,8 @@ func ollamaChatHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.R
 	}
 	service.CloseResponseBodyGracefully(resp)
 	raw := string(body)
-	if common.DebugEnabled {
+	// UNIFYAPI-FORK: DEBUG alone does not log a response body.
+	if common.BodyLoggingAllowed() {
 		println("ollama non-stream raw resp:", raw)
 	}
 

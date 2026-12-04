@@ -66,6 +66,9 @@ func main() {
 		common.SysLog("running in debug mode")
 	}
 
+	// UNIFYAPI-FORK: say loudly when bodies can reach the log.
+	common.WarnIfBodyLoggingEnabled()
+
 	kitutil.Debug.Store(common.DebugEnabled)
 
 	defer func() {

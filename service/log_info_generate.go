@@ -164,14 +164,16 @@ func appendStreamStatus(relayInfo *relaycommon.RelayInfo, other map[string]inter
 		"status":     status,
 		"end_reason": string(ss.EndReason),
 	}
+	// UNIFYAPI-FORK: an upstream's in-stream error can quote the request;
+	// the row keeps the kind of failure, not quoted content.
 	if ss.EndError != nil {
-		streamInfo["end_error"] = ss.EndError.Error()
+		streamInfo["end_error"] = common.ScrubErrorTextForStorage(ss.EndError.Error())
 	}
 	if ss.ErrorCount > 0 {
 		streamInfo["error_count"] = ss.ErrorCount
 		messages := make([]string, 0, len(ss.Errors))
 		for _, e := range ss.Errors {
-			messages = append(messages, e.Message)
+			messages = append(messages, common.ScrubErrorTextForStorage(e.Message))
 		}
 		streamInfo["errors"] = messages
 	}

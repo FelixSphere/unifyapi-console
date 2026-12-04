@@ -30,6 +30,10 @@ const (
 	// UNIFYAPI-FORK: tells customers when a list price they pay changed, see
 	// pricing_change_notify_task.go
 	SystemTaskTypePricingChangeNotify = "pricing_change_notify"
+
+	// UNIFYAPI-FORK: deletes logs rows past LogRetentionDays, see
+	// controller/unifyapi_log_retention_task.go
+	SystemTaskTypeLogRetention = "log_retention"
 )
 
 var ErrSystemTaskLockLost = errors.New("system task lock lost")

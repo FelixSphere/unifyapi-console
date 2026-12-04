@@ -51,6 +51,9 @@ func RelayConcurrencyLimit() gin.HandlerFunc {
 				fmt.Errorf("server is at its relay concurrency limit of %d; retry shortly", limit),
 				"server_busy", http.StatusServiceUnavailable)
 			c.Header("Retry-After", "1")
+			// Counted, not logged per request: this is the overload path. See
+			// unifyapi_sla_refusal_log.go.
+			countOverloadRefusal(string(err.GetErrorCode()))
 			if strings.HasPrefix(c.Request.URL.Path, "/v1/messages") {
 				c.JSON(err.StatusCode, gin.H{"error": err.ToClaudeError()})
 			} else {

@@ -521,8 +521,18 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	// success and on failure alike. On failure this is the only record of how
 	// long we waited before giving up. See constant.ContextKeyUpstreamHeaderMs.
 	upstreamStart := time.Now()
+	// UNIFYAPI-FORK: the same wait, and how it ended, for the row's other.sla.
+	// See common/unifyapi_sla_outcome.go.
+	slaOutcome := common2.ExistingSLAOutcome(c)
+	slaOutcome.UpstreamSent(info.UpstreamModelName)
 	resp, err := service.DoRelayRequest(client, req, clientCtx)
-	common2.SetContextKey(c, channelconstant.ContextKeyUpstreamHeaderMs, int(time.Since(upstreamStart).Milliseconds()))
+	upstreamWaited := time.Since(upstreamStart)
+	common2.SetContextKey(c, channelconstant.ContextKeyUpstreamHeaderMs, int(upstreamWaited.Milliseconds()))
+	upstreamStatus := 0
+	if resp != nil {
+		upstreamStatus = resp.StatusCode
+	}
+	slaOutcome.UpstreamAnswered(upstreamStatus, err, c.Request != nil && c.Request.Context().Err() != nil, upstreamWaited)
 	if err != nil {
 		logger.LogError(c, "do request failed: "+err.Error())
 		return nil, types.NewError(err, types.ErrorCodeDoRequestFailed, types.ErrOptionWithHideErrMsg("upstream error: do request failed"))
