@@ -87,6 +87,8 @@ func LogError(ctx context.Context, msg string) {
 
 func LogDebug(ctx context.Context, msg string, args ...any) {
 	if common.DebugEnabled {
+		// UNIFYAPI-FORK: DEBUG alone does not put bodies in the log.
+		args = withholdBodiesFromDebugArgs(msg, args)
 		if len(args) > 0 {
 			msg = fmt.Sprintf(msg, args...)
 		}
@@ -174,7 +176,8 @@ func FormatQuota(quota int) string {
 
 // LogJson 仅供测试使用 only for test
 func LogJson(ctx context.Context, msg string, obj any) {
-	if !common.DebugEnabled {
+	// UNIFYAPI-FORK: obj is a request, a response or a task row.
+	if !common.BodyLoggingAllowed() {
 		return
 	}
 	jsonStr, err := common.Marshal(obj)

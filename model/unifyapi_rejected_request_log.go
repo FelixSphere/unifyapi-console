@@ -31,7 +31,7 @@ func RecordRejectedRequestLog(row *Log) {
 		return
 	}
 	// The IP allow list refuses before auth has loaded the user.
-	if row.Username == "" && DB != nil {
+	if row.Username == "" && row.UserId > 0 && DB != nil {
 		if user, err := GetUserCache(row.UserId); err == nil {
 			row.Username = user.Username
 		}

@@ -104,6 +104,11 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		newAPIError *types.NewAPIError
 		ws          *websocket.Conn
 	)
+	// UNIFYAPI-FORK: what this request comes to, for other.sla on its log
+	// row. slaErrorFromAttempt tells an upstream attempt's error from an
+	// answer of our own. See controller/unifyapi_sla_outcome.go.
+	slaOutcome := common.SLAOutcomeOf(c)
+	slaErrorFromAttempt := false
 
 	if relayFormat == types.RelayFormatOpenAIRealtime {
 		var err error
@@ -117,11 +122,14 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 
 	defer func() {
 		if newAPIError != nil {
-			logger.LogError(c, fmt.Sprintf("relay error: %s", common.LocalLogPreview(newAPIError.Error())))
+			logger.LogError(c, fmt.Sprintf("relay error: %s", common.LocalLogPreview(common.ScrubErrorTextForStorage(newAPIError.Error()))))
 			// UNIFYAPI-FORK: a channel that hides its upstream does not pass on
 			// the upstream's name in an error either. After the log line above,
-			// which keeps the full text.
+			// which still names the upstream (its quoted content is scrubbed).
 			service.HideUpstreamInError(c, newAPIError)
+			// UNIFYAPI-FORK: an error no attempt's row stands for still gets
+			// its final row. A no-op when the last attempt's row was final.
+			middleware.RecordFinalRelayError(c, newAPIError, slaErrorFromAttempt)
 			newAPIError.SetMessage(common.MessageWithRequestId(newAPIError.Error(), requestId))
 			switch relayFormat {
 			case types.RelayFormatOpenAIRealtime:
@@ -225,6 +233,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 
 	for ; retryParam.GetRetry() <= common.RetryTimes; retryParam.IncreaseRetry() {
 		relayInfo.RetryIndex = retryParam.GetRetry()
+		slaErrorFromAttempt = false
 		channel, channelErr := getChannel(c, relayInfo, retryParam)
 		if channelErr != nil {
 			logger.LogError(c, channelErr.Error())
@@ -232,6 +241,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			break
 		}
 		addUsedChannel(c, channel.Id)
+		slaOutcome.BeginAttempt(channel.Id)
 		if billingErr := service.PrepareTieredBillingForSelectedGroup(c, relayInfo); billingErr != nil {
 			newAPIError = billingErr
 			break
@@ -268,9 +278,17 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		newAPIError = service.NormalizeViolationFeeError(newAPIError)
 		relayInfo.LastError = newAPIError
 
+		// UNIFYAPI-FORK: whether another attempt follows is decided before the
+		// error row is written, so the row can say whether it is the one the
+		// client received. A channel error asks for a retry even on the last
+		// pass of the loop, where none can follow.
+		slaErrorFromAttempt = true
+		retry := shouldRetry(c, newAPIError, common.RetryTimes-retryParam.GetRetry()) && retryParam.GetRetry() < common.RetryTimes
+		noteSLAAttemptFailed(c, relayInfo, newAPIError, !retry)
+
 		processChannelError(c, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(c, constant.ContextKeyChannelKey), channel.GetAutoBan()), newAPIError)
 
-		if !shouldRetry(c, newAPIError, common.RetryTimes-retryParam.GetRetry()) {
+		if !retry {
 			break
 		}
 	}
@@ -425,7 +443,7 @@ func shouldRetry(c *gin.Context, openaiErr *types.NewAPIError, retryTimes int) b
 }
 
 func processChannelError(c *gin.Context, channelError types.ChannelError, err *types.NewAPIError) {
-	logger.LogError(c, fmt.Sprintf("channel error (channel #%d, status code: %d): %s", channelError.ChannelId, err.StatusCode, common.LocalLogPreview(err.Error())))
+	logger.LogError(c, fmt.Sprintf("channel error (channel #%d, status code: %d): %s", channelError.ChannelId, err.StatusCode, common.LocalLogPreview(common.ScrubErrorTextForStorage(err.Error()))))
 	// 不要使用context获取渠道信息，异步处理时可能会出现渠道信息不一致的情况
 	// do not use context to get channel info, there may be inconsistent channel info when processing asynchronously
 	if service.ShouldDisableChannel(err) && channelError.AutoBan {
@@ -464,7 +482,7 @@ func processChannelError(c *gin.Context, channelError types.ChannelError, err *t
 		// Both go under admin_info, which model.formatUserLogs strips for
 		// non-admin viewers -- the upstream text is masked but still ours only.
 		if hidden := err.HiddenError(); hidden != "" {
-			adminInfo["upstream_error"] = hidden
+			adminInfo["upstream_error"] = common.ScrubErrorTextForStorage(hidden)
 		}
 		if ms := common.GetContextKeyInt(c, constant.ContextKeyUpstreamHeaderMs); ms > 0 {
 			adminInfo["upstream_header_ms"] = ms
@@ -473,12 +491,16 @@ func processChannelError(c *gin.Context, channelError types.ChannelError, err *t
 			adminInfo["client_gone"] = true
 		}
 		other["admin_info"] = adminInfo
+		// UNIFYAPI-FORK: other.sla, and no quoted request text in content.
+		if sla := slaForAttemptRow(c, err); sla != nil {
+			other["sla"] = sla
+		}
 		startTime := common.GetContextKeyTime(c, constant.ContextKeyRequestStartTime)
 		if startTime.IsZero() {
 			startTime = time.Now()
 		}
 		useTimeSeconds := int(time.Since(startTime).Seconds())
-		model.RecordErrorLog(c, userId, channelId, modelName, tokenName, err.MaskSensitiveErrorWithStatusCode(), tokenId, useTimeSeconds, common.GetContextKeyBool(c, constant.ContextKeyIsStream), userGroup, other)
+		model.RecordErrorLog(c, userId, channelId, modelName, tokenName, common.ScrubErrorTextForStorage(err.MaskSensitiveErrorWithStatusCode()), tokenId, useTimeSeconds, common.GetContextKeyBool(c, constant.ContextKeyIsStream), userGroup, other)
 	}
 
 }

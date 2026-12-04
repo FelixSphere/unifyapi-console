@@ -28,6 +28,8 @@ func RegisterScheduledSystemTasks() {
 	service.RegisterSystemTaskHandler(pricingSnapshotHandler{})
 	// UNIFYAPI-FORK: customer notice on a list-price change, see pricing_change_notify_task.go
 	service.RegisterSystemTaskHandler(pricingChangeNotifyHandler{})
+	// UNIFYAPI-FORK: log retention, see unifyapi_log_retention_task.go
+	service.RegisterSystemTaskHandler(logRetentionHandler{})
 }
 
 // channelTestHandler runs the scheduled "test all channels" job. Enablement and

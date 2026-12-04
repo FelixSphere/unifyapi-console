@@ -99,9 +99,25 @@ func recordRejectedRequest(c *gin.Context, token *model.Token) {
 	if status < http.StatusBadRequest {
 		return
 	}
+	// The refusal is what the client received, so its row is the request's
+	// final one. See unifyapi_sla_refusal_log.go for refused_by and for what
+	// happens to a refusal past the cap.
+	code := c.GetString(rejectedRequestCodeKey)
+	refusedBy := SLARefusedBy(c, status, code)
 	if !rejectedRequestLogs.allow(token.Id, rejectedRequestLogClock()) {
+		refusalCounts.add(refusalCountKey{
+			userId:    token.UserId,
+			tokenId:   token.Id,
+			tokenName: token.Name,
+			model:     c.GetString(rejectedRequestModelKey),
+			group:     common.GetContextKeyString(c, constant.ContextKeyUsingGroup),
+			status:    status,
+			code:      code,
+			refusedBy: refusedBy,
+		})
 		return
 	}
+	outcome := common.SLAOutcomeOf(c)
 	message := c.GetString(rejectedRequestMessageKey)
 	if message == "" {
 		// The in-memory model rate limiter refuses with a bare status.
@@ -122,8 +138,9 @@ func recordRejectedRequest(c *gin.Context, token *model.Token) {
 		Other: common.MapToJsonStr(map[string]interface{}{
 			"rejected":     true,
 			"status_code":  status,
-			"error_code":   c.GetString(rejectedRequestCodeKey),
+			"error_code":   code,
 			"request_path": c.Request.URL.Path,
+			"sla":          outcome.Record(outcome.ClaimFinal(), status, false, refusedBy),
 		}),
 	}
 	runRejectedRequestLogWrite(func() { model.RecordRejectedRequestLog(row) })

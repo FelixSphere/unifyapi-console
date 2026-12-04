@@ -83,6 +83,12 @@ func isClaudeMessagesPath(c *gin.Context) bool {
 
 func noteChannelRateLimited(c *gin.Context, modelName string, refusal channelRateLimitRefusal) {
 	c.Header("Retry-After", strconv.Itoa(refusal.retryAfter))
+	// A Claude-format refusal carries no code, so say which limit it was.
+	if refusal.code == channelUserRateLimitCode {
+		noteSLARefusedBy(c, common.SLARefusedRateLimitUser)
+	} else {
+		noteSLARefusedBy(c, common.SLARefusedRateLimitChannel)
+	}
 	logger.LogWarn(c, fmt.Sprintf("channel rate limit: refused user %d, model %q, path %s, code %s, retry after %ds",
 		c.GetInt("id"), modelName, c.Request.URL.Path, refusal.code, refusal.retryAfter))
 }

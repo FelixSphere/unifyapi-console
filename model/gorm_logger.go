@@ -41,7 +41,7 @@ func newGormLogger(w io.Writer) logger.Interface {
 		SlowThreshold:             time.Duration(slowThresholdMs) * time.Millisecond,
 		LogLevel:                  logger.Warn,
 		IgnoreRecordNotFoundError: true,
-		ParameterizedQueries:      !common.DebugEnabled,
+		ParameterizedQueries:      !common.BodyLoggingAllowed(), // UNIFYAPI-FORK: parameters include task prompts and log rows
 		Colorful:                  true,
 	})
 }
@@ -53,7 +53,8 @@ type sanitizedLogWriter struct {
 }
 
 func (s *sanitizedLogWriter) Printf(format string, args ...interface{}) {
-	if !common.DebugEnabled {
+	// UNIFYAPI-FORK: a driver error can inline a row's values.
+	if !common.BodyLoggingAllowed() {
 		for i, arg := range args {
 			if err, ok := arg.(error); ok {
 				args[i] = sanitizeDBError(err)

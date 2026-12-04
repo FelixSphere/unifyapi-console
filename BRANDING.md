@@ -566,3 +566,66 @@ rows, is written off the request path, and is capped at 60 rows per token per
 minute per process. Touch points, all marked `UNIFYAPI-FORK`:
 `middleware/auth.go`, `middleware/distributor.go`, `middleware/utils.go` and
 `middleware/unifyapi_channel_hard_rate_limit.go`.
+
+### SLA outcome on log rows, content-free logs, log retention (unreleased)
+
+A customer contract makes our `logs` rows the basis of the SLA, so a row has
+to say what the client received.
+
+**`other.sla`.** Every relay request that reached `controller.Relay`, and
+every request refused after `TokenAuth` accepted its key, has exactly one row
+whose `other.sla.final` is `true`: the consume row on success, the last
+attempt's error row on failure, or a refusal row. Its keys are `final`,
+`status` (HTTP status sent to the client), `stream_error` (a stream that
+failed after its 200; `status` stays 200), `attempts`, `channels`, `switched`,
+`upstream_status`, `upstream_kind` (`ok`, `http_error`, `bad_response`,
+`timeout`, `connect_error`, `tls_error`, `client_gone`, `not_sent`),
+`upstream_model`, `total_ms`, `upstream_ms` (waiting for upstream response
+headers, summed over attempts), `gateway_ms` (request received to first
+upstream send) and `refused_by` (`auth`, `balance`, `bad_request`,
+`rate_limit_user`, `rate_limit_channel`, `content_filter`, `overload`,
+`no_channel`; `maintenance` and `degraded` are reserved and unset),
+`last_upstream_status` / `last_upstream_kind` (the last attempt that was
+actually sent; they differ from `upstream_*` only when the request ended on a
+step of ours that sent nothing, which then reads `not_sent` / null) and, only
+on the row of a request that ended in a recovered panic, `panic: true`. Error rows
+of attempts that were followed by another carry `final: false`. A user's own
+log view drops `channels` and `upstream_model` (`model/log.go`). Code:
+`common/unifyapi_sla_outcome.go`, `controller/unifyapi_sla_outcome.go`,
+`service/unifyapi_sla_outcome.go`, `middleware/unifyapi_sla_refusal_log.go`.
+
+**Rows that did not exist.** An error the relay answers itself (invalid body,
+insufficient balance, the word filter, a retry that finds no usable channel)
+now writes a final type-5 row, under the same 60 rows per token per minute as
+other refusals. Refusals past that cap, and the 503s sent before the key is
+read (concurrency cap, load shedding), are counted in memory and written once
+a minute as one type-5 row per distinct owner/model/status/reason with
+`other.sla = {final: false, aggregate: true, count: N, ...}`; at most 500
+distinct keys a minute per process.
+
+**No request or response content.** Error text kept on a row (`content`,
+`admin_info.upstream_error`, `stream_status` messages) goes through
+`common.ScrubErrorTextForStorage`: quoted spans are removed unless they are a
+single identifier-like token, long unbroken runs of ASCII letters, digits and
+base64/URL punctuation are removed, and the text is cut to 400 characters. The client still receives the upstream's own words.
+`DEBUG=true` no longer logs bodies or SQL parameters; that needs
+`UNSAFE_LOG_REQUEST_AND_RESPONSE_BODIES=true` as well, which logs a warning
+at startup (`common/unifyapi_log_content_guard.go`,
+`logger/unifyapi_debug_bodies.go`).
+
+**Retention.** Option `LogRetentionDays` (0 = keep forever, the default;
+otherwise 30 to 3650; anything else, saved or read from the table, is off). When set, the scheduled system task `log_retention`
+deletes `logs` rows of every type older than that, every 6 hours, 500 rows at
+a time with a one-second pause, stopping early when host CPU is at 60% or
+after 1,200 batches (`controller/unifyapi_log_retention_task.go`,
+`model/unifyapi_log_retention.go`). Not run against a ClickHouse log store.
+
+Touch points in upstream files, all marked `UNIFYAPI-FORK`:
+`controller/relay.go`, `relay/channel/api_request.go`,
+`service/text_quota.go`, `service/quota.go`, `service/log_info_generate.go`,
+`middleware/request-id.go`, `middleware/performance.go`, `model/log.go`,
+`model/option.go`, `model/system_task.go`, `model/gorm_logger.go`,
+`controller/system_task_handlers.go`, `logger/logger.go`, `common/init.go`,
+`main.go` (also the panic recovery, which writes the final row of a relay
+request that panicked), `middleware/recover.go`, `relay/compatible_handler.go`,
+`relay/channel/ollama/stream.go`.

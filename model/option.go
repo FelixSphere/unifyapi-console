@@ -199,6 +199,8 @@ func InitOptionMap() {
 	//common.OptionMap["ChatLink2"] = common.ChatLink2
 	common.OptionMap["QuotaPerUnit"] = strconv.FormatFloat(common.QuotaPerUnit, 'f', -1, 64)
 	common.OptionMap["RetryTimes"] = strconv.Itoa(common.RetryTimes)
+	// UNIFYAPI-FORK: see controller/unifyapi_log_retention_task.go
+	common.OptionMap[common.LogRetentionDaysOptionKey] = strconv.Itoa(common.LogRetentionDays)
 	common.OptionMap["DataExportInterval"] = strconv.Itoa(common.DataExportInterval)
 	common.OptionMap["DataExportDefaultTime"] = common.DataExportDefaultTime
 	common.OptionMap["DefaultCollapseSidebar"] = strconv.FormatBool(common.DefaultCollapseSidebar)
@@ -296,6 +298,11 @@ func validateOptionValueWithDB(db *gorm.DB, key string, value string) error {
 	}
 	if key == "MaxTokenAutoGroups" {
 		return setting.ValidateMaxTokenAutoGroups(value)
+	}
+	// UNIFYAPI-FORK: 0 or at least 30 days.
+	if key == common.LogRetentionDaysOptionKey {
+		_, err := common.ParseLogRetentionDays(value)
+		return err
 	}
 	if key == "RegisterIPDailyLimit" {
 		if limit, err := strconv.Atoi(strings.TrimSpace(value)); err != nil || limit < 0 {
@@ -801,6 +808,16 @@ func updateOptionMapLocked(key string, value string) (err error) {
 		err = setting.UpdateModelRequestTokenLimitGroupByJSONString(value)
 	case "RetryTimes":
 		common.RetryTimes, _ = strconv.Atoi(value)
+	// UNIFYAPI-FORK: a row written straight into the database skips the
+	// save-time check, so a value that would not have been accepted there
+	// leaves retention off, never on with a short window.
+	case common.LogRetentionDaysOptionKey:
+		days, parseErr := common.ParseLogRetentionDays(value)
+		if parseErr != nil {
+			common.SysError(parseErr.Error() + "; log retention stays off")
+			days = 0
+		}
+		common.LogRetentionDays = days
 	case "DataExportInterval":
 		common.DataExportInterval, _ = strconv.Atoi(value)
 	case "DataExportDefaultTime":

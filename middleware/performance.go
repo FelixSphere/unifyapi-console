@@ -18,6 +18,9 @@ func SystemPerformanceCheck() gin.HandlerFunc {
 		path := c.Request.URL.Path
 		if strings.HasPrefix(path, "/v1/messages") {
 			if err := checkSystemPerformance(); err != nil {
+				// UNIFYAPI-FORK: no key has been read yet, so there is no
+				// owner to log this for; it is counted. See unifyapi_sla_refusal_log.go.
+				countOverloadRefusal(string(err.GetErrorCode()))
 				c.JSON(err.StatusCode, gin.H{
 					"error": err.ToClaudeError(),
 				})
@@ -26,6 +29,7 @@ func SystemPerformanceCheck() gin.HandlerFunc {
 			}
 		} else {
 			if err := checkSystemPerformance(); err != nil {
+				countOverloadRefusal(string(err.GetErrorCode())) // UNIFYAPI-FORK
 				c.JSON(err.StatusCode, gin.H{
 					"error": err.ToOpenAIError(),
 				})
