@@ -60,6 +60,8 @@ func SLARefusedBy(c *gin.Context, status int, code string) string {
 		return common.SLARefusedRateLimitUser
 	case types.ErrorCodeSensitiveWordsDetected:
 		return common.SLARefusedContentFilter
+	case types.ErrorCode(common.SurgeRefusedErrorCode):
+		return common.SLARefusedDegraded
 	case types.ErrorCodeInsufficientUserQuota, types.ErrorCodePreConsumeTokenQuotaFailed:
 		return common.SLARefusedBalance
 	case types.ErrorCodeGetChannelFailed:

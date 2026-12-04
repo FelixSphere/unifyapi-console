@@ -60,11 +60,11 @@ const (
 	SLARefusedContentFilter    = "content_filter"
 	SLARefusedOverload         = "overload"
 	SLARefusedNoChannel        = "no_channel"
-	// Reserved. Nothing sets these yet: a maintenance window has no
-	// representation in the gateway, and "degraded" belongs to the surge
-	// protector that is a separate change.
+	// Reserved. Nothing sets it yet: a maintenance window has no
+	// representation in the gateway.
 	SLARefusedMaintenance = "maintenance"
-	SLARefusedDegraded    = "degraded"
+	// A request surge protection shed: see unifyapi_surge.go.
+	SLARefusedDegraded = "degraded"
 )
 
 // SLARecord is the `other.sla` object of a final row. Every key but panic is
@@ -92,6 +92,16 @@ type SLARecord struct {
 	// Panic is present, and true, only on the row written for a request that
 	// ended in a recovered panic.
 	Panic bool `json:"panic,omitempty"`
+	// Degraded and Surge: surge protection found this request's user (or
+	// group) and model in a surge when it arrived. Surge is the evidence and
+	// is on every final row of such a request; Degraded is true only when
+	// the request then failed upstream or was shed by us. Both are absent
+	// outside a detected surge.
+	Degraded bool      `json:"degraded,omitempty"`
+	Surge    *SLASurge `json:"surge,omitempty"`
+	// BreakerSkipped: channels selection left out for this request because
+	// their circuit breaker was open. Admin-only, like channels.
+	BreakerSkipped []int `json:"breaker_skipped,omitempty"`
 }
 
 // SLAAttemptRecord is the `other.sla` object of an attempt's error row that is
@@ -117,6 +127,8 @@ type SLAOutcome struct {
 	// What the last attempt that reached an upstream came to; never reset.
 	lastSentStatus int
 	lastSentKind   string
+	surge          *SLASurge
+	breakerSkipped []int
 }
 
 // SLAOutcomeOf returns the request's outcome, creating it on first use.
@@ -334,6 +346,14 @@ func (o *SLAOutcome) Record(final bool, status int, streamError bool, refusedBy 
 	if refusedBy != "" {
 		record.RefusedBy = GetPointer(refusedBy)
 	}
+	if len(o.breakerSkipped) > 0 {
+		record.BreakerSkipped = append([]int{}, o.breakerSkipped...)
+	}
+	if o.surge != nil && final {
+		evidence := *o.surge
+		record.Surge = &evidence
+		record.Degraded = slaDegraded(record.UpstreamKind, status, streamError, refusedBy)
+	}
 	if o.lastSentStatus > 0 {
 		record.LastUpstreamStatus = GetPointer(o.lastSentStatus)
 	}
@@ -396,4 +416,50 @@ func ClassifyUpstreamTransportError(err error, clientGone bool) string {
 		return SLAUpstreamTLSError
 	}
 	return SLAUpstreamConnectError
+}
+
+// slaDegraded decides sla.degraded for a request that arrived during a
+// detected surge: true when it failed upstream (a 5xx or 429 after something
+// was sent, or a stream that broke) or when we shed it. A caller's own 4xx,
+// a caller who hung up and a success are not degraded.
+func slaDegraded(upstreamKind string, status int, streamError bool, refusedBy string) bool {
+	switch refusedBy {
+	case SLARefusedDegraded, SLARefusedRateLimitUser, SLARefusedRateLimitChannel, SLARefusedOverload:
+		return true
+	}
+	if upstreamKind == SLAUpstreamNotSent || upstreamKind == SLAUpstreamClientGone {
+		return false
+	}
+	return streamError || status >= 500 || status == 429
+}
+
+// NoteSurge records that surge protection found the request inside a surge.
+func (o *SLAOutcome) NoteSurge(evidence *SLASurge) {
+	if o == nil || evidence == nil {
+		return
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.surge = evidence
+}
+
+// SetBreakerSkipped records the channels selection has left out so far.
+func (o *SLAOutcome) SetBreakerSkipped(channelIds []int) {
+	if o == nil || len(channelIds) == 0 {
+		return
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.breakerSkipped = append(o.breakerSkipped[:0], channelIds...)
+}
+
+// UpstreamStatus is the HTTP status the current attempt's upstream answered
+// with, or 0 when it gave none.
+func (o *SLAOutcome) UpstreamStatus() int {
+	if o == nil {
+		return 0
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.upstreamStatus
 }

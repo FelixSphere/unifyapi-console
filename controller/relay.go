@@ -123,6 +123,11 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 	defer func() {
 		if newAPIError != nil {
 			logger.LogError(c, fmt.Sprintf("relay error: %s", common.LocalLogPreview(common.ScrubErrorTextForStorage(newAPIError.Error()))))
+			// UNIFYAPI-FORK: MaskUpstreamCredentialErrors. After the log line
+			// above, which keeps what the supplier said.
+			if slaErrorFromAttempt && c.GetBool(maskedCredentialErrorKey) {
+				newAPIError = maskedUpstreamCredentialError()
+			}
 			// UNIFYAPI-FORK: a channel that hides its upstream does not pass on
 			// the upstream's name in an error either. After the log line above,
 			// which still names the upstream (its quoted content is scrubbed).
@@ -159,6 +164,12 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		return
 	}
 
+	// UNIFYAPI-FORK: surge protection. A no-op unless the SurgeProtection
+	// option names this request's group. See service/unifyapi_surge_protection.go.
+	if newAPIError = service.AdmitSurge(c); newAPIError != nil {
+		return
+	}
+
 	needSensitiveCheck := setting.ShouldCheckPromptSensitive()
 	needCountToken := constant.CountToken
 	// Avoid building huge CombineText (strings.Join) when token counting and sensitive check are both disabled.
@@ -173,7 +184,10 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		contains, words := service.CheckSensitiveText(meta.CombineText)
 		if contains {
 			logger.LogWarn(c, fmt.Sprintf("user sensitive words detected: %s", strings.Join(words, ", ")))
-			newAPIError = types.NewError(err, types.ErrorCodeSensitiveWordsDetected)
+			// UNIFYAPI-FORK: the caller's content, not a failure of ours. It
+			// was a 500, which SDKs retry and our own 5xx alarm counts.
+			newAPIError = types.NewError(err, types.ErrorCodeSensitiveWordsDetected,
+				types.ErrOptionWithStatusCode(http.StatusBadRequest), types.ErrOptionWithSkipRetry())
 			return
 		}
 	}
@@ -231,17 +245,39 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		service.SetChannelAffinityOutcome(c, affinityOutcome(c, relayInfo, newAPIError))
 	}()
 
-	for ; retryParam.GetRetry() <= common.RetryTimes; retryParam.IncreaseRetry() {
+	// UNIFYAPI-FORK: the retry count, status list and backoff this request
+	// goes by, and the gateway timeout a retry is trying to get around. See
+	// controller/unifyapi_retry_policy.go.
+	retryPolicy := retryPolicyFor(c)
+	var gatewayTimeout *types.NewAPIError
+	attempted := map[int]struct{}{}
+
+	for ; retryParam.GetRetry() <= retryPolicy.RetryTimes; retryParam.IncreaseRetry() {
 		relayInfo.RetryIndex = retryParam.GetRetry()
 		slaErrorFromAttempt = false
 		channel, channelErr := getChannel(c, relayInfo, retryParam)
+		// UNIFYAPI-FORK: a 504 or 524 is retried on another channel or not at
+		// all. With none to go to, the caller gets the timeout it had.
+		if gatewayTimeout != nil {
+			used := false
+			if channel != nil {
+				_, used = attempted[channel.Id]
+			}
+			if channelErr != nil || used {
+				newAPIError = gatewayTimeout
+				slaErrorFromAttempt = true
+				break
+			}
+		}
 		if channelErr != nil {
 			logger.LogError(c, channelErr.Error())
 			newAPIError = channelErr
 			break
 		}
 		addUsedChannel(c, channel.Id)
+		attempted[channel.Id] = struct{}{}
 		slaOutcome.BeginAttempt(channel.Id)
+		slaOutcome.SetBreakerSkipped(service.ChannelSelectionOf(c).BreakerSkipped)
 		if billingErr := service.PrepareTieredBillingForSelectedGroup(c, relayInfo); billingErr != nil {
 			newAPIError = billingErr
 			break
@@ -270,6 +306,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			newAPIError = relayHandler(c, relayInfo)
 		}
 
+		// UNIFYAPI-FORK: the channel's circuit breaker counts the attempt.
+		reportAttemptToBreaker(c, channel.Id, newAPIError)
+
 		if newAPIError == nil {
 			relayInfo.LastError = nil
 			return
@@ -283,12 +322,24 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		// client received. A channel error asks for a retry even on the last
 		// pass of the loop, where none can follow.
 		slaErrorFromAttempt = true
-		retry := shouldRetry(c, newAPIError, common.RetryTimes-retryParam.GetRetry()) && retryParam.GetRetry() < common.RetryTimes
+		retry := shouldRetry(c, newAPIError, retryPolicy.RetryTimes-retryParam.GetRetry()) && retryParam.GetRetry() < retryPolicy.RetryTimes
+		if !retry && shouldMaskUpstreamCredentialError(c) {
+			c.Set(maskedCredentialErrorKey, true)
+		}
 		noteSLAAttemptFailed(c, relayInfo, newAPIError, !retry)
 
 		processChannelError(c, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(c, constant.ContextKeyChannelKey), channel.GetAutoBan()), newAPIError)
 
 		if !retry {
+			break
+		}
+		// UNIFYAPI-FORK: see the top of the loop, and the backoff.
+		gatewayTimeout = nil
+		if operation_setting.IsGatewayTimeoutStatus(newAPIError.StatusCode) {
+			gatewayTimeout = newAPIError
+			service.AvoidChannelsOnRetry(c, lo.Keys(attempted)...)
+		}
+		if !waitBeforeRetry(c, retryPolicy, retryParam.GetRetry()+1) {
 			break
 		}
 	}
@@ -439,7 +490,9 @@ func shouldRetry(c *gin.Context, openaiErr *types.NewAPIError, retryTimes int) b
 	if operation_setting.IsAlwaysSkipRetryCode(openaiErr.GetErrorCode()) {
 		return false
 	}
-	return operation_setting.ShouldRetryByStatusCode(code)
+	// UNIFYAPI-FORK: the request's own policy; with no GroupRetryPolicy entry
+	// and the options at their defaults this is ShouldRetryByStatusCode.
+	return retryPolicyFor(c).ShouldRetryStatus(code)
 }
 
 func processChannelError(c *gin.Context, channelError types.ChannelError, err *types.NewAPIError) {

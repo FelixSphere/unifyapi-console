@@ -60,5 +60,11 @@ func slaForAttemptRow(c *gin.Context, err *types.NewAPIError) any {
 	if outcome.UpstreamKind() == common.SLAUpstreamNotSent {
 		refusedBy = middleware.SLARefusedBy(c, err.StatusCode, string(err.GetErrorCode()))
 	}
-	return outcome.Record(true, err.StatusCode, false, refusedBy)
+	// sla.status is what the client is sent, which MaskUpstreamCredentialErrors
+	// replaces; the supplier's status stays in sla.upstream_status.
+	status := err.StatusCode
+	if c.GetBool(maskedCredentialErrorKey) {
+		status = maskedUpstreamCredentialError().StatusCode
+	}
+	return outcome.Record(true, status, false, refusedBy)
 }

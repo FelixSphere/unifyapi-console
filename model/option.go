@@ -222,6 +222,12 @@ func InitOptionMap() {
 	common.OptionMap["AutomaticRetryStatusCodes"] = operation_setting.AutomaticRetryStatusCodesToString()
 	common.OptionMap["ExposeRatioEnabled"] = strconv.FormatBool(ratio_setting.IsExposeRatioEnabled())
 
+	// UNIFYAPI-FORK: retry backoff, circuit breaker and surge protection.
+	// See setting/operation_setting/unifyapi_resilience.go.
+	for k, v := range operation_setting.ResilienceOptionDefaults() {
+		common.OptionMap[k] = v
+	}
+
 	// 自动添加所有注册的模型配置
 	modelConfigs := config.GlobalConfig.ExportAllConfigs()
 	for k, v := range modelConfigs {
@@ -489,6 +495,12 @@ func updateOptionMapLocked(key string, value string) (err error) {
 	// 检查是否是模型配置 - 使用更规范的方式处理
 	if handleConfigUpdate(key, value) {
 		return nil // 已由配置系统处理
+	}
+
+	// UNIFYAPI-FORK: ahead of the suffix rules below, which would take
+	// ChannelBreakerEnabled for one of theirs.
+	if handled, resilienceErr := operation_setting.UpdateResilienceOption(key, value); handled {
+		return resilienceErr
 	}
 
 	// 处理传统配置项...

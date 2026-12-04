@@ -122,6 +122,10 @@ type ChannelOtherSettings struct {
 	// none of the upstream's extra fields and none of its response headers.
 	// Usage accounting still reads the upstream's answer as it arrived.
 	HideUpstream bool `json:"hide_upstream,omitempty"`
+	// Breaker "off" exempts this channel from the circuit breaker: its
+	// failures are not counted and it is never left out of selection for
+	// them. Anything else, or absent, is the global setting.
+	Breaker string `json:"breaker,omitempty"`
 }
 
 // ChannelUserRateLimit is a per-user allowance on a channel. Zero or absent

@@ -214,6 +214,7 @@ func formatUserLogs(logs []*Log, startIdx int, showIp bool) {
 			if sla, ok := otherMap["sla"].(map[string]interface{}); ok {
 				delete(sla, "channels")
 				delete(sla, "upstream_model")
+				delete(sla, "breaker_skipped")
 			}
 			// delete(otherMap, "reject_reason")
 			// delete(otherMap, "stream_status")
@@ -495,6 +496,9 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 	// once the upstream has answered -- so a channel can overshoot by at most
 	// one request, which is inherent to token limiting, not a gap.
 	RecordChannelTokens(c, params.ChannelId, params.PromptTokens+params.CompletionTokens)
+	// UNIFYAPI-FORK: and against the surge window of a group that is watched
+	// by tokens. A no-op for every other request.
+	common.RecordSurgeTokens(c, params.PromptTokens+params.CompletionTokens)
 	// UNIFYAPI-FORK: and against this user's own allowance on that channel.
 	RecordChannelUserTokens(c, userId, params.ChannelId, params.PromptTokens+params.CompletionTokens)
 
