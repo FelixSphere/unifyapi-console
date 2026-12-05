@@ -19,10 +19,15 @@ func CORS() gin.HandlerFunc {
 
 func Version() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		c.Header("X-New-Api-Version", common.Version)
-		// Version is the VERSION file and does not change per release; the
-		// build id does. The SPA compares it against its own to detect a
-		// stale bundle (web/src/lib/stale-bundle.ts).
+		// UNIFYAPI-FORK: upstream's X-New-Api-Version header is gone. It
+		// named the software and both version strings on every response,
+		// relay included, and nothing read it (the SPA compares build ids,
+		// and the ops scripts read /api/status). Operator decision
+		// 2026-12-05, part of hiding who is behind the gateway.
+		//
+		// The build id does change per release. The SPA compares it against
+		// its own to detect a stale bundle (web/src/lib/stale-bundle.ts);
+		// the header names only this product, not the stack.
 		if common.BuildID != "" {
 			c.Header(common.BuildIDHeader, common.BuildID)
 		}
