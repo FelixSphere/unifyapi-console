@@ -695,3 +695,15 @@ Touch points in upstream files, all marked `UNIFYAPI-FORK`:
 `model/option.go`, `model/log.go`, `service/channel_select.go`,
 `middleware/distributor.go`, `router/channel-router.go`,
 `relaykit/dto/channel_settings.go`.
+
+### Streamed Responses cut short are billed
+
+A streamed `/v1/responses` request that stops at `max_output_tokens` ends
+with a `response.incomplete` event, not `response.completed`. Upstream read
+usage only from the latter, so such a request was logged with zero tokens and
+zero quota ("上游没有返回计费信息") while the supplier billed us for it; with a
+reasoning model nothing was even estimated, because no `output_text` had been
+streamed. Usage is now read from `response.incomplete` too. `response.failed`
+and `response.cancelled` stay unbilled, and images from an incomplete
+response stay unbilled, as before. Touch point, marked `UNIFYAPI-FORK`:
+`relay/channel/openai/relay_responses.go`.

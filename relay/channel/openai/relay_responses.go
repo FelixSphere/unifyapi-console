@@ -98,21 +98,7 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 		switch streamResponse.Type {
 		case "response.completed", "response.done":
 			if streamResponse.Response != nil {
-				if streamResponse.Response.Usage != nil {
-					if streamResponse.Response.Usage.InputTokens != 0 {
-						usage.PromptTokens = streamResponse.Response.Usage.InputTokens
-					}
-					if streamResponse.Response.Usage.OutputTokens != 0 {
-						usage.CompletionTokens = streamResponse.Response.Usage.OutputTokens
-					}
-					if streamResponse.Response.Usage.TotalTokens != 0 {
-						usage.TotalTokens = streamResponse.Response.Usage.TotalTokens
-					}
-					if streamResponse.Response.Usage.InputTokensDetails != nil {
-						usage.PromptTokensDetails.CachedTokens = streamResponse.Response.Usage.InputTokensDetails.CachedTokens
-						usage.PromptTokensDetails.CacheWriteTokens = streamResponse.Response.Usage.InputTokensDetails.CacheWriteTokens
-					}
-				}
+				applyResponsesStreamUsage(usage, streamResponse.Response.Usage)
 				if !imageCommitted {
 					if relaycommon.IsNonBillableResponsesStatus(streamResponse.Response.Status) {
 						imageCounter.Reset()
@@ -132,6 +118,12 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 				imageCommitted = true
 			}
 		case "response.failed", "response.incomplete", "response.cancelled", "response.canceled":
+			// UNIFYAPI-FORK: an incomplete response (e.g. max_output_tokens reached) is billed by the
+			// upstream for the tokens it reports, so it must be billed here too; without
+			// this the request was recorded as free. Failed and cancelled stay unbilled.
+			if streamResponse.Type == "response.incomplete" && streamResponse.Response != nil {
+				applyResponsesStreamUsage(usage, streamResponse.Response.Usage)
+			}
 			if !imageCommitted {
 				imageCounter.Reset()
 				imageCounter.Commit(info)
@@ -175,4 +167,24 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 	usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
 
 	return usage, nil
+}
+
+// UNIFYAPI-FORK: shared by completed and incomplete events.
+func applyResponsesStreamUsage(usage *dto.Usage, upstream *dto.Usage) {
+	if upstream == nil {
+		return
+	}
+	if upstream.InputTokens != 0 {
+		usage.PromptTokens = upstream.InputTokens
+	}
+	if upstream.OutputTokens != 0 {
+		usage.CompletionTokens = upstream.OutputTokens
+	}
+	if upstream.TotalTokens != 0 {
+		usage.TotalTokens = upstream.TotalTokens
+	}
+	if upstream.InputTokensDetails != nil {
+		usage.PromptTokensDetails.CachedTokens = upstream.InputTokensDetails.CachedTokens
+		usage.PromptTokensDetails.CacheWriteTokens = upstream.InputTokensDetails.CacheWriteTokens
+	}
 }
