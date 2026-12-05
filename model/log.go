@@ -188,6 +188,13 @@ func userWantsIpInLogs(userId int) bool {
 func formatUserLogs(logs []*Log, startIdx int, showIp bool) {
 	for i := range logs {
 		logs[i].ChannelName = ""
+		// UNIFYAPI-FORK: the channel id and the snapshotted upstream origin
+		// say who the upstream is. Measured on production 2026-12-05: a
+		// customer's own /api/log/self returned channel 383 and
+		// "channel_base_url":"https://openrouter.ai/api", and a customer has
+		// already presented that page as proof of our supplier chain.
+		logs[i].ChannelId = 0
+		logs[i].ChannelBaseURL = ""
 		// Only the relay rows. A login or audit row has carried its address
 		// since long before this switch meant anything, and the user can see
 		// it today; hiding it now would take away something that works.
