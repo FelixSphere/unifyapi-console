@@ -142,6 +142,13 @@ func main() {
 	if err := model.MigrateAdminEmail(); err != nil {
 		common.SysError("admin email: migrate failed: " + err.Error())
 	}
+	// UNIFYAPI-FORK: per-channel health rollup for the Upstream health page;
+	// folds new log rows once a minute, master node only.
+	if err := model.MigrateChannelHealth(); err != nil {
+		common.SysError("upstream health: migrate failed: " + err.Error())
+	} else {
+		service.StartUpstreamHealthAggregator()
+	}
 	service.SweepInterruptedAdminEmail()
 	// UNIFYAPI-FORK: weekly customer email; off unless UNIFYAPI_RETENTION_EMAIL=on.
 	service.StartRetentionEmailWorker()

@@ -305,6 +305,12 @@ func validateOptionValueWithDB(db *gorm.DB, key string, value string) error {
 	if key == "MaxTokenAutoGroups" {
 		return setting.ValidateMaxTokenAutoGroups(value)
 	}
+	// UNIFYAPI-FORK: the Upstream health alert rules; a bad value would
+	// otherwise fall back to the defaults silently.
+	if key == UpstreamHealthAlertRulesOptionKey {
+		_, err := ParseUpstreamHealthAlertRules(value)
+		return err
+	}
 	// UNIFYAPI-FORK: 0 or at least 30 days.
 	if key == common.LogRetentionDaysOptionKey {
 		_, err := common.ParseLogRetentionDays(value)
