@@ -46,6 +46,7 @@ import { Route as AuthenticatedModelsIndexRouteImport } from './routes/_authenti
 import { Route as AuthenticatedModelsSectionRouteImport } from './routes/_authenticated/models/$section'
 import { Route as AuthenticatedOpsIndexRouteImport } from './routes/_authenticated/ops/index'
 import { Route as AuthenticatedPlatformLogIndexRouteImport } from './routes/_authenticated/platform-log/index'
+import { Route as AuthenticatedUpstreamHealthIndexRouteImport } from './routes/_authenticated/upstream-health/index'
 import { Route as AuthenticatedPlaygroundIndexRouteImport } from './routes/_authenticated/playground/index'
 import { Route as AuthenticatedProfileIndexRouteImport } from './routes/_authenticated/profile/index'
 import { Route as AuthenticatedRedemptionCodesIndexRouteImport } from './routes/_authenticated/redemption-codes/index'
@@ -265,6 +266,12 @@ const AuthenticatedPlatformLogIndexRoute =
     path: '/platform-log/',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedUpstreamHealthIndexRoute =
+  AuthenticatedUpstreamHealthIndexRouteImport.update({
+    id: '/upstream-health/',
+    path: '/upstream-health/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedPlaygroundIndexRoute =
   AuthenticatedPlaygroundIndexRouteImport.update({
     id: '/playground/',
@@ -457,6 +464,7 @@ export interface FileRoutesByFullPath {
   '/models/': typeof AuthenticatedModelsIndexRoute
   '/ops/': typeof AuthenticatedOpsIndexRoute
   '/platform-log/': typeof AuthenticatedPlatformLogIndexRoute
+  '/upstream-health/': typeof AuthenticatedUpstreamHealthIndexRoute
   '/playground/': typeof AuthenticatedPlaygroundIndexRoute
   '/profile/': typeof AuthenticatedProfileIndexRoute
   '/redemption-codes/': typeof AuthenticatedRedemptionCodesIndexRoute
@@ -519,6 +527,7 @@ export interface FileRoutesByTo {
   '/models': typeof AuthenticatedModelsIndexRoute
   '/ops': typeof AuthenticatedOpsIndexRoute
   '/platform-log': typeof AuthenticatedPlatformLogIndexRoute
+  '/upstream-health': typeof AuthenticatedUpstreamHealthIndexRoute
   '/playground': typeof AuthenticatedPlaygroundIndexRoute
   '/profile': typeof AuthenticatedProfileIndexRoute
   '/redemption-codes': typeof AuthenticatedRedemptionCodesIndexRoute
@@ -585,6 +594,7 @@ export interface FileRoutesById {
   '/_authenticated/models/': typeof AuthenticatedModelsIndexRoute
   '/_authenticated/ops/': typeof AuthenticatedOpsIndexRoute
   '/_authenticated/platform-log/': typeof AuthenticatedPlatformLogIndexRoute
+  '/_authenticated/upstream-health/': typeof AuthenticatedUpstreamHealthIndexRoute
   '/_authenticated/playground/': typeof AuthenticatedPlaygroundIndexRoute
   '/_authenticated/profile/': typeof AuthenticatedProfileIndexRoute
   '/_authenticated/redemption-codes/': typeof AuthenticatedRedemptionCodesIndexRoute
@@ -650,6 +660,7 @@ export interface FileRouteTypes {
     | '/models/'
     | '/ops/'
     | '/platform-log/'
+    | '/upstream-health/'
     | '/playground/'
     | '/profile/'
     | '/redemption-codes/'
@@ -712,6 +723,7 @@ export interface FileRouteTypes {
     | '/models'
     | '/ops'
     | '/platform-log'
+    | '/upstream-health'
     | '/playground'
     | '/profile'
     | '/redemption-codes'
@@ -777,6 +789,7 @@ export interface FileRouteTypes {
     | '/_authenticated/models/'
     | '/_authenticated/ops/'
     | '/_authenticated/platform-log/'
+    | '/_authenticated/upstream-health/'
     | '/_authenticated/playground/'
     | '/_authenticated/profile/'
     | '/_authenticated/redemption-codes/'
@@ -1085,6 +1098,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedPlatformLogIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/upstream-health/': {
+      id: '/_authenticated/upstream-health/'
+      path: '/upstream-health'
+      fullPath: '/upstream-health/'
+      preLoaderRoute: typeof AuthenticatedUpstreamHealthIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/playground/': {
       id: '/_authenticated/playground/'
       path: '/playground'
@@ -1368,6 +1388,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedModelsIndexRoute: typeof AuthenticatedModelsIndexRoute
   AuthenticatedOpsIndexRoute: typeof AuthenticatedOpsIndexRoute
   AuthenticatedPlatformLogIndexRoute: typeof AuthenticatedPlatformLogIndexRoute
+  AuthenticatedUpstreamHealthIndexRoute: typeof AuthenticatedUpstreamHealthIndexRoute
   AuthenticatedPlaygroundIndexRoute: typeof AuthenticatedPlaygroundIndexRoute
   AuthenticatedProfileIndexRoute: typeof AuthenticatedProfileIndexRoute
   AuthenticatedRedemptionCodesIndexRoute: typeof AuthenticatedRedemptionCodesIndexRoute
@@ -1395,6 +1416,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedModelsIndexRoute: AuthenticatedModelsIndexRoute,
   AuthenticatedOpsIndexRoute: AuthenticatedOpsIndexRoute,
   AuthenticatedPlatformLogIndexRoute: AuthenticatedPlatformLogIndexRoute,
+  AuthenticatedUpstreamHealthIndexRoute: AuthenticatedUpstreamHealthIndexRoute,
   AuthenticatedPlaygroundIndexRoute: AuthenticatedPlaygroundIndexRoute,
   AuthenticatedProfileIndexRoute: AuthenticatedProfileIndexRoute,
   AuthenticatedRedemptionCodesIndexRoute:
