@@ -237,6 +237,16 @@ func SetApiRouter(router *gin.Engine) {
 		{
 			platformLogRoute.GET("/", controller.GetPlatformEvents)
 		}
+		// UNIFYAPI-FORK: per-channel traffic, reliability and latency, and the
+		// alerts an external alerter polls. RootAuth: it lists every supplier
+		// and its host. See controller/unifyapi_upstream_health.go.
+		upstreamHealthRoute := apiRouter.Group("/upstream-health")
+		upstreamHealthRoute.Use(middleware.RootAuth())
+		{
+			upstreamHealthRoute.GET("/summary", controller.GetUpstreamHealthSummary)
+			upstreamHealthRoute.GET("/series", controller.GetUpstreamHealthSeries)
+			upstreamHealthRoute.GET("/alerts", controller.GetUpstreamHealthAlerts)
+		}
 		optionRoute := apiRouter.Group("/option")
 		optionRoute.Use(middleware.RootAuth())
 		{

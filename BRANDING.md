@@ -707,3 +707,40 @@ streamed. Usage is now read from `response.incomplete` too. `response.failed`
 and `response.cancelled` stay unbilled, and images from an incomplete
 response stay unbilled, as before. Touch point, marked `UNIFYAPI-FORK`:
 `relay/channel/openai/relay_responses.go`.
+
+### Upstream health page and alerts (unreleased)
+
+A root-only page, **Upstream Health** (`/upstream-health`), shows traffic,
+reliability and latency per upstream channel, and
+`GET /api/upstream-health/alerts` serves the firing alerts for an external
+alerter. `perf_metrics` has no channel dimension, and reading `logs` on every
+page load is not affordable on the production host, so a rollup is kept:
+`channel_health_buckets`, one row per channel per minute with traffic
+(attempts, successes, failed attempts by class, attempts retried away, tokens,
+and 11-bucket histograms of time to upstream headers and of total time for
+successful requests). The master node folds new `logs` rows (types 2 and 5)
+into it once a minute from an id cursor stored in the options row
+`UpstreamHealthLogCursor`, written in the same transaction as the buckets;
+first start backfills at most 7 days; rows younger than 15 s wait for the next
+tick; the tick is skipped at 70% host CPU; buckets older than 30 days are
+deleted hourly. `UPSTREAM_HEALTH_AGGREGATOR=off` stops it. Not run against a
+ClickHouse log store. Every attempt leaves its own row with its own
+`channel_id`, so a failed attempt is charged to the channel that failed it.
+
+Alert rules are the options row `UpstreamHealthAlertRules` (JSON; missing
+fields keep their defaults, a bad value is refused on save):
+`error_rate` (>= 20% of >= 20 attempts in 5 min, upstream 4xx other than
+401/402 excluded), `slow_ttfb` (p95 >= 30 s over >= 20 attempts in 10 min),
+`no_success` (attempts in the last 60 min, >= 1 attempt and no success in the
+last 10 min) and `auto_disabled`.
+
+New files: `model/unifyapi_channel_health.go`,
+`model/unifyapi_channel_health_rules.go`,
+`service/unifyapi_upstream_health.go`,
+`service/unifyapi_upstream_health_report.go`,
+`controller/unifyapi_upstream_health.go`, `web/src/features/upstream-health/`,
+`web/src/routes/_authenticated/upstream-health/`. Touch points in upstream
+files, all marked `UNIFYAPI-FORK`: `main.go` (migration, start),
+`router/api-router.go` (routes, RootAuth), `model/option.go` (save-time check
+of the rules), `web/src/hooks/use-sidebar-data.ts` (sidebar entry,
+`SUPER_ADMIN`); `web/src/routeTree.gen.ts` is regenerated.
