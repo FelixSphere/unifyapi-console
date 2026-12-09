@@ -27,7 +27,11 @@ export type HealthErrors = {
 }
 
 export type HealthChannelStatus =
-  'enabled' | 'manually_disabled' | 'auto_disabled' | 'deleted' | 'unknown'
+  | 'enabled'
+  | 'manually_disabled'
+  | 'auto_disabled'
+  | 'deleted'
+  | 'unknown'
 
 export type HealthChannelRow = {
   id: number
