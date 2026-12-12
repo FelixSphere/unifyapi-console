@@ -70,7 +70,7 @@ func JoinCustomerPoolTx(tx *gorm.DB, userId, tenantId int) error {
 		carried += solo.Quota
 	}
 	// UNIFYAPI-FORK: past the last refusal; see unifyapi_wallet_move_cache.go.
-	if err := fenceWalletMoveTx(tx, user.Id); err != nil {
+	if err := bumpWalletMoveAuthVersionTx(tx, user.Id); err != nil {
 		return err
 	}
 	if user.TenantId != 0 {

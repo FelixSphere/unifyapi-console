@@ -8,7 +8,14 @@ Fork changes are catalogued in BRANDING.md (AGPLv3 s.7(c) change marking).
 */
 package model
 
-import "gorm.io/gorm"
+import (
+	"fmt"
+	"reflect"
+	"sync/atomic"
+
+	"github.com/QuantumNous/new-api/common"
+	"gorm.io/gorm"
+)
 
 // UNIFYAPI-FORK: a login's wallet as the money paths see it.
 //
@@ -21,15 +28,28 @@ import "gorm.io/gorm"
 // the reservation, resolved from the database, had come out of the wallet:
 // one request, two balances.
 //
-// Two fixes, either sufficient for the money:
-//   - the balance writes resolve the wallet from the database
-//     (resolveBillingEntityForWrite), as the reservation does;
-//   - every wallet move advances the login's AuthVersion in its transaction
-//     (fenceWalletMoveTx). The version fence makes every hash older than the
-//     move unreadable at once and refuses a late write-back of one, so the
-//     cache cannot serve the old wallet to anything else either (consume-log
-//     tenant stamp, balance reads). After commit, publishWalletMove promotes
-//     the version and drops the stale hashes.
+//   - The balance writers resolve the wallet from the database
+//     (resolveBillingEntityForWrite), as the reservation does, and so does the
+//     batch flush for deltas queued before a move.
+//   - Every wallet move advances the login's AuthVersion in the database, in
+//     the move's own transaction (bumpWalletMoveAuthVersionTx). Nothing is
+//     written to Redis before the commit: a move that rolls back leaves no
+//     trace there, and a login is never refused or slowed by a move in
+//     flight.
+//   - After the commit, publishWalletMove records the new version as the
+//     floor every cached hash must meet (older hashes then read as a miss and
+//     fall back to the database) and drops the hash. A request that read the
+//     row before the commit and tries to cache it afterwards is refused the
+//     write and reads the row again (GetUserCache), so it gets the new wallet
+//     rather than an error.
+//   - Redis is best effort here: if publishing fails, the move has still
+//     committed, the failure is logged and counted, and the cached hash
+//     expires on its own; the balance writers never read it.
+
+var walletMovePublishFailures atomic.Int64
+
+// WalletMovePublishFailures counts publishes that did not reach Redis.
+func WalletMovePublishFailures() int64 { return walletMovePublishFailures.Load() }
 
 // resolveBillingEntityForWrite is ResolveBillingEntity without the cache: the
 // wallet a balance write lands in is read from the row the move changed.
@@ -46,24 +66,70 @@ func resolveBillingEntityForWrite(userId int) (BillingEntity, error) {
 	return entity, err
 }
 
-// fenceWalletMoveTx advances the login's AuthVersion inside the transaction
-// that changes its wallet. Call it after the move's last refusal check: the
-// fence is published to Redis at once and outlives a rollback, during which
-// the login's cache stays closed (as for any rolled-back security change).
-func fenceWalletMoveTx(tx *gorm.DB, userId int) error {
-	_, err := IncrementUserAuthVersionWithTx(tx, userId)
-	return err
+// bumpWalletMoveAuthVersionTx advances the login's AuthVersion in the move's
+// transaction. Database only: see the comment at the top of this file.
+func bumpWalletMoveAuthVersionTx(tx *gorm.DB, userId int) error {
+	result := tx.Unscoped().Model(&User{}).Where("id = ?", userId).
+		Update("auth_version", gorm.Expr("auth_version + 1"))
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return fmt.Errorf("wallet move: user %d not found", userId)
+	}
+	return nil
 }
 
-// publishWalletMove runs after the move committed: it records the new version
-// as the floor every cache fill must meet, and drops the login's hash and both
-// wallets' cached balances.
+// publishWalletMove runs after the move committed. It never fails the move.
 func publishWalletMove(userId int, tenantIds ...int) {
-	_ = PublishUserAuthCache(userId)
-	_ = invalidateUserCache(userId)
+	if !common.RedisEnabled {
+		return
+	}
+	var version int64
+	err := DB.Unscoped().Model(&User{}).Where("id = ?", userId).Pluck("auth_version", &version).Error
+	if err == nil {
+		err = publishCommittedUserAuthVersion(userId, version)
+	}
+	if err == nil {
+		err = invalidateUserCache(userId)
+	}
 	for _, tenantId := range tenantIds {
-		if tenantId > 0 {
-			_ = invalidateBillingQuotaCache(BillingEntity{UserId: userId, TenantId: tenantId})
+		if tenantId <= 0 {
+			continue
+		}
+		if invalidateErr := invalidateBillingQuotaCache(BillingEntity{UserId: userId, TenantId: tenantId}); invalidateErr != nil && err == nil {
+			err = invalidateErr
 		}
 	}
+	if err != nil {
+		walletMovePublishFailures.Add(1)
+		common.SysError(fmt.Sprintf("wallet move of user %d committed, but its cache was not refreshed (the balance writers do not read it; it expires on its own): %v", userId, err))
+	}
+}
+
+func inTransaction(tx *gorm.DB) bool {
+	committer, ok := tx.Statement.ConnPool.(gorm.TxCommitter)
+	return ok && committer != nil && !reflect.ValueOf(committer).IsNil()
+}
+
+// withSavepoint runs fn so that its failure can be undone alone inside the
+// caller's transaction. On PostgreSQL a failed statement aborts the whole
+// transaction, so retrying or carrying on after one is only correct after a
+// ROLLBACK TO SAVEPOINT. The savepoint is released when fn succeeds, so the
+// caller's later statements do not run inside it. Outside a transaction fn
+// runs as is.
+func withSavepoint(tx *gorm.DB, name string, fn func(tx *gorm.DB) error) error {
+	if !inTransaction(tx) {
+		return fn(tx)
+	}
+	if err := tx.SavePoint(name).Error; err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		if rbErr := tx.RollbackTo(name).Error; rbErr != nil {
+			return fmt.Errorf("%w (and rolling back to savepoint %s failed: %v)", err, name, rbErr)
+		}
+		return err
+	}
+	return tx.Exec("RELEASE SAVEPOINT " + name).Error
 }

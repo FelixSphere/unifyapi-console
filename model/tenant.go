@@ -132,7 +132,12 @@ func CreateTenantWithTx(tx *gorm.DB, tenant *Tenant) error {
 	}
 	base := tenant.Slug
 	for attempt := 0; attempt < 6; attempt++ {
-		err := tx.Create(tenant).Error
+		// UNIFYAPI-FORK: each attempt under a savepoint. A duplicate slug
+		// fails the INSERT, and on PostgreSQL that aborts the caller's whole
+		// transaction, so the retry below never worked there without one.
+		err := withSavepoint(tx, "tenant_slug", func(tx *gorm.DB) error {
+			return tx.Create(tenant).Error
+		})
 		if err == nil {
 			return nil
 		}
@@ -231,7 +236,7 @@ func EnsureTenantForUserTx(tx *gorm.DB, userId int) (*Tenant, error) {
 		Group:   user.Group,
 	}
 	// UNIFYAPI-FORK: see unifyapi_wallet_move_cache.go.
-	if err := fenceWalletMoveTx(tx, user.Id); err != nil {
+	if err := bumpWalletMoveAuthVersionTx(tx, user.Id); err != nil {
 		return nil, err
 	}
 	if err := CreateTenantWithTx(tx, tenant); err != nil {
@@ -297,7 +302,7 @@ func AddUserToTenant(userId int, tenantId int) error {
 			return err
 		}
 		// UNIFYAPI-FORK: see unifyapi_wallet_move_cache.go.
-		if err := fenceWalletMoveTx(tx, userId); err != nil {
+		if err := bumpWalletMoveAuthVersionTx(tx, userId); err != nil {
 			return err
 		}
 		if user.Quota != 0 {
