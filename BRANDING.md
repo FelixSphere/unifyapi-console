@@ -813,7 +813,11 @@ except a global outage published on the upstream's status page.
   `SLAContractMonitorEnabled`, default on): month to date below 99.8% is a
   warning, below 99.5% critical, and a warning per model for windows of the
   last day with at least 5 valid requests above 5%; on the first of a month
-  the month just ended is checked too. Findings have the reconcile alerts'
+  the month just ended is checked too. A warning also fires when the rollup
+  is behind, measured as log rows past its cursor (more than 100 000) or no
+  completed tick for an hour, never by the age of the last row; the task
+  result's `rollup_check` says ok, behind, pending, or skipped and why (not
+  the master node, aggregator off). Findings have the reconcile alerts'
   shape and go where they go: `logger.LogWarn` ("SLA <severity> [...]") and
   the task row's result.
 - **Page**: a "Contract SLA, month to date" card on Upstream Health.

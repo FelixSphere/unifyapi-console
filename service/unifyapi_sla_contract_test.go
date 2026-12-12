@@ -595,3 +595,32 @@ func TestUnattributedPlatformRefusalsAreShownButBelongToNoCustomer(t *testing.T)
 	_, err = ComputeSLAContract("", "2026-02", "", SLAContractOptions{UTCOffsetMinutes: 480}, now)
 	assert.Error(t, err, "nobody can ask for the empty group's figure")
 }
+
+func TestRollupStalenessIsCursorLagAndTickAgeNotTheLastRowsAge(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	running := SLAContractAggregatorState{Running: true, StartedAt: now.Unix() - 86400, LastSuccessAt: now.Unix() - 60,
+		// A quiet hour: the last row read is two hours old.
+		DataThroughTs: now.Unix() - 7200}
+	cases := []struct {
+		name  string
+		in    SLARollupInputs
+		check string
+		alert bool
+	}{
+		{"a quiet hour with the cursor at the end is not stale", SLARollupInputs{IsMaster: true, State: running, MaxLogId: 500, Cursor: 500}, "ok", false},
+		{"rows far past the cursor are stale", SLARollupInputs{IsMaster: true, State: running, MaxLogId: 500 + slaRollupMaxLagRows + 1, Cursor: 500}, "behind", true},
+		{"no completed tick for over an hour is stale",
+			SLARollupInputs{IsMaster: true, State: SLAContractAggregatorState{Running: true, StartedAt: now.Unix() - 86400, LastSuccessAt: now.Unix() - 3601}, MaxLogId: 10, Cursor: 10}, "behind", true},
+		{"just started, no tick yet",
+			SLARollupInputs{IsMaster: true, State: SLAContractAggregatorState{Running: true, StartedAt: now.Unix() - 30}, MaxLogId: 900, Cursor: 0}, "pending", false},
+		{"started long ago and never completed a tick",
+			SLARollupInputs{IsMaster: true, State: SLAContractAggregatorState{Running: true, StartedAt: now.Unix() - 7200, LastError: "boom"}}, "behind", true},
+		{"not the master node", SLARollupInputs{IsMaster: false, State: running}, "skipped", false},
+		{"aggregator switched off", SLARollupInputs{IsMaster: true}, "skipped", false},
+	}
+	for _, tc := range cases {
+		check, alert := EvaluateSLARollupHealth(tc.in, now)
+		assert.True(t, strings.HasPrefix(check, tc.check), "%s: %s", tc.name, check)
+		assert.Equal(t, tc.alert, alert != nil, tc.name)
+	}
+}

@@ -110,8 +110,6 @@ func GetSLAContractOverview(c *gin.Context) {
 // [...]") and the task row's result.
 type slaContractMonitorHandler struct{}
 
-const slaContractMonitorMaxLagSeconds = 3600
-
 func (slaContractMonitorHandler) Type() string { return model.SystemTaskTypeSLAContractMonitor }
 
 // Enabled defaults to on: it reads the rollup only.
@@ -132,6 +130,9 @@ type slaContractMonitorResult struct {
 	CriticalAlerts int                      `json:"critical_alerts"`
 	WarningAlerts  int                      `json:"warning_alerts"`
 	Alerts         []service.ReconcileAlert `json:"alerts"`
+	// Whether the rollup the figures come from is current: ok, behind,
+	// pending, or skipped with the reason.
+	RollupCheck string `json:"rollup_check"`
 }
 
 func (h slaContractMonitorHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
@@ -177,15 +178,20 @@ func RunSLAContractMonitor(ctx context.Context, now time.Time) (*slaContractMoni
 		}
 	}
 	// Figures from a rollup that has stopped are too good: say so.
-	if state := service.SLAContractAggregatorStatus(); state.Running && now.Unix()-state.DataThroughTs > slaContractMonitorMaxLagSeconds {
-		out.Alerts = append(out.Alerts, service.ReconcileAlert{
-			Severity: service.AlertWarning,
-			Kind:     "sla-rollup-behind",
-			Subject:  "(all groups)",
-			Detail: fmt.Sprintf("the contract SLA rollup holds log rows only up to %s (last error: %q), so the figures above miss what came after",
-				time.Unix(state.DataThroughTs, 0).UTC().Format(time.RFC3339), state.LastError),
-			Action: "check the [sla-contract] lines in the system log; the aggregator skips ticks while host CPU is at 70% or more",
-		})
+	rollup := service.SLARollupInputs{IsMaster: common.IsMasterNode, State: service.SLAContractAggregatorStatus()}
+	if rollup.IsMaster && rollup.State.Running {
+		var err error
+		if rollup.MaxLogId, err = model.MaxLogId(); err != nil {
+			return out, err
+		}
+		if rollup.Cursor, _, err = model.LoadSLAContractCursor(); err != nil {
+			return out, err
+		}
+	}
+	check, alert := service.EvaluateSLARollupHealth(rollup, now)
+	out.RollupCheck = check
+	if alert != nil {
+		out.Alerts = append(out.Alerts, *alert)
 	}
 	out.CriticalAlerts, out.WarningAlerts = service.CountBySeverity(out.Alerts)
 	for _, alert := range out.Alerts {

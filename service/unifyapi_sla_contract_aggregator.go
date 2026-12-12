@@ -41,7 +41,9 @@ const (
 // SLAContractAggregatorState tells "no failures" from "not counting".
 type SLAContractAggregatorState struct {
 	Running        bool   `json:"running"`
+	StartedAt      int64  `json:"started_at"`
 	LastRunAt      int64  `json:"last_run_at"`
+	LastSuccessAt  int64  `json:"last_success_at"`
 	LastCursor     int    `json:"last_log_id"`
 	DataThroughTs  int64  `json:"data_through"`
 	LastError      string `json:"last_error"`
@@ -75,7 +77,10 @@ func StartSLAContractAggregator() {
 		common.SysLog("[sla-contract] not run against a ClickHouse log store")
 		return
 	}
-	updateSLAContractState(func(s *SLAContractAggregatorState) { s.Running = true })
+	updateSLAContractState(func(s *SLAContractAggregatorState) {
+		s.Running = true
+		s.StartedAt = time.Now().Unix()
+	})
 	go func() {
 		var lastRetention time.Time
 		for {
@@ -108,6 +113,7 @@ func runSLAContractTick(lastRetention *time.Time) {
 			s.LastError = err.Error()
 			return
 		}
+		s.LastSuccessAt = s.LastRunAt
 		s.LastCursor = cursor
 		if through > 0 {
 			s.DataThroughTs = through
@@ -228,4 +234,53 @@ func AggregateSLAContract(now time.Time) (int, int64, error) {
 		return cursor, 0, err
 	}
 	return processed, through, nil
+}
+
+const (
+	// The rollup is behind when it has not completed a tick for this long...
+	slaRollupMaxSilenceSeconds = 3600
+	// ...or when this many log rows exist past its cursor: two ticks' worth.
+	slaRollupMaxLagRows = 2 * slaContractBatchSize * slaContractBatchesPerTick
+)
+
+// SLARollupInputs is what the staleness check reads. MaxLogId and Cursor are
+// read only on a node that runs the aggregator.
+type SLARollupInputs struct {
+	IsMaster bool
+	State    SLAContractAggregatorState
+	MaxLogId int
+	Cursor   int
+}
+
+// EvaluateSLARollupHealth says whether the rollup is current. It measures
+// cursor lag (log rows that exist past the cursor) and the time since the
+// aggregator last completed a tick, never the age of the last row read: a
+// quiet hour has no new rows and is not a stale rollup.
+func EvaluateSLARollupHealth(in SLARollupInputs, now time.Time) (string, *ReconcileAlert) {
+	if !in.IsMaster {
+		return "skipped: not the master node; the aggregator runs on the master only", nil
+	}
+	if !in.State.Running {
+		return "skipped: the aggregator is not running on this node (SLA_CONTRACT_AGGREGATOR=off, or a ClickHouse log store)", nil
+	}
+	lag := max(in.MaxLogId-in.Cursor, 0)
+	last := in.State.LastSuccessAt
+	if last == 0 {
+		if now.Unix()-in.State.StartedAt < slaRollupMaxSilenceSeconds {
+			return fmt.Sprintf("pending: no tick completed yet since start; %d log rows past the cursor", lag), nil
+		}
+		last = in.State.StartedAt
+	}
+	silent := now.Unix() - last
+	if silent < slaRollupMaxSilenceSeconds && lag <= slaRollupMaxLagRows {
+		return fmt.Sprintf("ok: %d log rows past the cursor, last tick %ds ago", lag, silent), nil
+	}
+	return "behind", &ReconcileAlert{
+		Severity: AlertWarning,
+		Kind:     "sla-rollup-behind",
+		Subject:  "(all groups)",
+		Detail: fmt.Sprintf("the contract SLA rollup is %d log rows behind and last completed a tick %ds ago (last error: %q), so the figures above miss traffic",
+			lag, silent, in.State.LastError),
+		Action: "check the [sla-contract] lines in the system log; the aggregator skips ticks while host CPU is at 70% or more",
+	}
 }

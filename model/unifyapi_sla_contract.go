@@ -282,3 +282,16 @@ func DeleteSLAContractBucketsBefore(cutoffTs int64) (int64, error) {
 	result := DB.Where("window_ts < ?", cutoffTs).Delete(&SLAContractBucket{})
 	return result.RowsAffected, result.Error
 }
+
+// MaxLogId is the highest id in `logs`, 0 when it is empty: how far the
+// rollup's cursor has to go.
+func MaxLogId() (int, error) {
+	var last struct{ Id *int }
+	if err := LOG_DB.Model(&Log{}).Select("MAX(id) AS id").Scan(&last).Error; err != nil {
+		return 0, err
+	}
+	if last.Id == nil {
+		return 0, nil
+	}
+	return *last.Id, nil
+}
