@@ -21,6 +21,7 @@ import { Switch } from '@/components/ui/switch'
 import { getUpstreamHealthSummary, HEALTH_HOURS, type HealthHours } from './api'
 import { HealthChannelCharts } from './components/channel-charts'
 import { HealthChannelsTable } from './components/channels-table'
+import { ContractSLASection } from './components/contract-sla'
 import { HealthAlertsBanner, HealthKpis } from './components/health-overview'
 import {
   alertLevelByChannel,
@@ -131,6 +132,8 @@ export function UpstreamHealth() {
           {query.data ? (
             <>
               <HealthKpis summary={query.data} />
+              {/* UNIFYAPI-FORK: the contract SLA, month to date. */}
+              <ContractSLASection />
               <HealthAlertsBanner
                 report={query.data.alerts}
                 onSelectChannel={setSelectedId}
