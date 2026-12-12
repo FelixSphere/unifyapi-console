@@ -49,6 +49,10 @@ func AdmitSelectedChannel(c *gin.Context, channel *model.Channel) ChannelAdmissi
 // window (model/unifyapi_channel_model_rate_limit.go). An empty name, or a
 // model without its own limit, is admitted exactly as before.
 func AdmitSelectedChannelForModel(c *gin.Context, channel *model.Channel, modelName string) ChannelAdmission {
+	if modelName != "" {
+		// The name of the first attempt, whatever a retry renamed it to.
+		modelName = model.RememberChannelLimitModel(c, modelName)
+	}
 	userId := c.GetInt("id")
 	if refusal := model.AdmitChannelUserRequest(c, userId, channel); refusal != nil {
 		limited := UserLimitedChannels(c)

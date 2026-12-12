@@ -58,14 +58,24 @@ func ChannelModelCostRatioKey(channelID int, model string) string {
 
 // GetChannelModelCostRatio returns the cost multiplier for one model on a
 // channel: its own entry when there is one, the channel's otherwise.
+//
+// The model is the logged name. relay/gemini_handler.go logs a request as
+// "<model>-nothinking" when that variant is priced, so a miss on that name is
+// retried without the suffix: the key an operator writes is the name the
+// client asked for and the channel lists.
 func GetChannelModelCostRatio(channelID int, model string) float64 {
-	if model != "" {
-		if ratio, ok := channelCostRatioMap.Get(ChannelModelCostRatioKey(channelID, model)); ok && ratio > 0 {
+	for _, name := range []string{model, strings.TrimSuffix(model, geminiNoThinkingSuffix)} {
+		if name == "" {
+			continue
+		}
+		if ratio, ok := channelCostRatioMap.Get(ChannelModelCostRatioKey(channelID, name)); ok && ratio > 0 {
 			return ratio
 		}
 	}
 	return GetChannelCostRatio(channelID)
 }
+
+const geminiNoThinkingSuffix = "-nothinking"
 
 // GetChannelModelCostRatios returns the per-model entries of one channel,
 // keyed by model, or nil when it has none.

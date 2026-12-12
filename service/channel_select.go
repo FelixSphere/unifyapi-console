@@ -103,14 +103,15 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 		breakerBusy = false
 		// UNIFYAPI-FORK: per model where the channel limits the model on its
 		// own; see model/unifyapi_channel_model_rate_limit.go.
-		switch AdmitSelectedChannelForModel(param.Ctx, channel, param.ModelName) {
+		limitModel := model.RememberChannelLimitModel(param.Ctx, param.ModelName)
+		switch AdmitSelectedChannelForModel(param.Ctx, channel, limitModel) {
 		case ChannelAdmitted:
-			if !channel.HardRateLimitFor(param.ModelName) {
+			if !channel.HardRateLimitFor(limitModel) {
 				// UNIFYAPI-BRAND: count the request against the chosen
 				// channel's RPM window. Only on the success path -- a channel
 				// we did not end up using should not be charged for a request
 				// it never received.
-				model.RecordChannelModelRequest(param.Ctx, channel.Id, param.ModelName)
+				model.RecordChannelModelRequest(param.Ctx, channel.Id, limitModel)
 			}
 			return channel, selectGroup, nil
 		case ChannelUserLimited:
@@ -131,6 +132,11 @@ func selectRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, er
 	// A no-op unless it is due, and deliberately here -- outside
 	// channelSyncLock -- so the selection path itself never touches Redis.
 	model.RefreshChannelRateLimits(param.Ctx)
+	// UNIFYAPI-FORK: per-model limits are judged under the first attempt's
+	// model name (model.RememberChannelLimitModel).
+	if selection := ChannelSelectionOf(param.Ctx); selection != nil {
+		selection.LimitModel = model.RememberChannelLimitModel(param.Ctx, param.ModelName)
+	}
 
 	var channel *model.Channel
 	var err error

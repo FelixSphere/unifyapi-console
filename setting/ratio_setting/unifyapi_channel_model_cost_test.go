@@ -63,3 +63,13 @@ func TestChannelCostValidationAcceptsModelKeys(t *testing.T) {
 	require.Len(t, ValidateChannelCostRatios(map[string]float64{"7:gpt-4o": 0}), 1, "the bounds apply to model keys too")
 	require.Len(t, ValidateChannelCostRatios(map[string]float64{"7:gpt-4o": 9}), 1)
 }
+
+// A Gemini request is logged as "<model>-nothinking" when that variant is
+// priced; it is still costed under the key written for the requested model.
+func TestARenamedNoThinkingRequestIsCostedUnderTheRequestedModel(t *testing.T) {
+	withCleanChannelCosts(t)
+	require.NoError(t, UpdateChannelCostRatioByJSONString(`{"7":0.8,"7:gemini-x":0.6,"7:gemini-y-nothinking":0.5}`))
+	assert.InDelta(t, 0.6, GetChannelModelCostRatio(7, "gemini-x-nothinking"), 1e-9)
+	assert.InDelta(t, 0.5, GetChannelModelCostRatio(7, "gemini-y-nothinking"), 1e-9, "an exact key still wins")
+	assert.InDelta(t, 0.8, GetChannelModelCostRatio(7, "gemini-z-nothinking"), 1e-9)
+}

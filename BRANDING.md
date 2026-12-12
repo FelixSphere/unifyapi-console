@@ -817,13 +817,16 @@ new paths on the same inputs.
   that dimension, counted in the model's own window; it is unlimited only when
   the channel sets none either (`{"tpm":500}` on a channel with RPM 30 means
   30 RPM and 500 TPM for that model alone). An entry with both numbers 0 is
-  ignored. `hard_rate_limit` applies to entries as well, even on a channel
+  ignored. The model name is fixed at a request's first attempt: a retry that
+  the relay renames (`-nothinking`, `-openai-compact`) is still checked and
+  counted in the first name's window. `hard_rate_limit` applies to entries as well, even on a channel
   with no channel-wide limit. The per-user allowance (`user_rate_limit`) stays
   channel-wide. Code: `model/unifyapi_channel_model_rate_limit.go`.
 - **Upstream cost.** The `ChannelCostRatio` option accepts `"<channelId>:<model>"`
   next to `"<channelId>"`, e.g. `{"412":0.7,"412:claude-opus-4-1":0.6}`; the
   model key wins for that model (the logged model name, which is the
-  requested one). Reconcile, statements, alerts and the credit-pool drawdown
+  requested one; a name logged as `<model>-nothinking` falls back to the
+  `<model>` key). Reconcile, statements, alerts and the credit-pool drawdown
   resolve it through `ratio_setting.GetChannelModelCostRatio`. Customer
   billing still never reads it. Saving the upstream cost screen keeps model
   keys it does not show; remove one by writing the option.

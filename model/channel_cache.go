@@ -163,7 +163,11 @@ func GetRandomSatisfiedChannelSelecting(group string, model string, retry int, r
 	// than "no channel": the model is served, it is just full this minute.
 	// UNIFYAPI-FORK: judged per model where the channel limits the model on
 	// its own (unifyapi_channel_model_rate_limit.go).
-	if channels = dropHardRateLimitedChannelIdsForModel(channels, model); len(channels) == 0 {
+	limitModel := model
+	if selection != nil && selection.LimitModel != "" {
+		limitModel = selection.LimitModel
+	}
+	if channels = dropHardRateLimitedChannelIdsForModel(channels, limitModel); len(channels) == 0 {
 		return nil, ErrChannelHardRateLimited
 	}
 	// UNIFYAPI-FORK: nor is a channel this user is over their own limit on.
@@ -226,7 +230,7 @@ func GetRandomSatisfiedChannelSelecting(group string, model string, retry int, r
 	// If every candidate is saturated we deliberately fall through with the full
 	// list rather than failing: shedding load is the upstream's job, and
 	// returning "no channel" would turn a slow minute into an outage.
-	if available := dropRateLimitedChannelsForModel(targetChannels, model); len(available) > 0 {
+	if available := dropRateLimitedChannelsForModel(targetChannels, limitModel); len(available) > 0 {
 		targetChannels = available
 		sumWeight = 0
 		for _, ch := range targetChannels {

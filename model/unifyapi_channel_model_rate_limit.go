@@ -400,11 +400,36 @@ func AdmitChannelModelRequest(ctx context.Context, channel *Channel, modelName s
 	return !over
 }
 
+const channelLimitModelContextKey = "unifyapi_channel_limit_model"
+
+// RememberChannelLimitModel fixes the model a request's per-model limits are
+// counted under to the name of its first attempt, and returns that name. A
+// retry can rename the model (relay/helper/model_mapped.go appends
+// -openai-compact to the mapped name, relay/gemini_handler.go appends
+// -nothinking); counting the retry under the new name would miss the model's
+// entry and fall back to a channel-wide limit that a merged channel may not
+// have. The first non-empty name wins; later calls only read it.
+func RememberChannelLimitModel(c *gin.Context, modelName string) string {
+	if c == nil {
+		return modelName
+	}
+	if stored := c.GetString(channelLimitModelContextKey); stored != "" {
+		return stored
+	}
+	if modelName != "" {
+		c.Set(channelLimitModelContextKey, modelName)
+	}
+	return modelName
+}
+
 // channelLimitModelName is the model a finished request is counted under: the
-// name the client asked for, which the distributor stored before selection,
-// and the logged name for a caller that never went through it.
+// name fixed at the first attempt, else the name the distributor stored, else
+// the logged name for a caller that went through neither.
 func channelLimitModelName(c *gin.Context, logged string) string {
 	if c != nil {
+		if name := c.GetString(channelLimitModelContextKey); name != "" {
+			return name
+		}
 		if name := common.GetContextKeyString(c, constant.ContextKeyOriginalModel); name != "" {
 			return name
 		}

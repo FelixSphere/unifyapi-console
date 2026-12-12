@@ -356,3 +356,13 @@ func TestAnInheritedRPMIsEnforcedInTheModelWindow(t *testing.T) {
 	assert.False(t, AdmitChannelModelRequest(ctx, hard, "m"), "the third request is over the inherited cap")
 	assert.True(t, AdmitChannelModelRequest(ctx, hard, "other"), "other models still share the channel window")
 }
+
+func TestTokensOfARenamedRetryAreCountedUnderTheFirstName(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	assert.Equal(t, "asked", RememberChannelLimitModel(c, "asked"))
+	assert.Equal(t, "asked", RememberChannelLimitModel(c, "asked-nothinking"), "the first attempt's name wins")
+	common.SetContextKey(c, constant.ContextKeyOriginalModel, "asked-nothinking")
+	assert.Equal(t, "asked", channelLimitModelName(c, "asked-nothinking"))
+	assert.Equal(t, "x", RememberChannelLimitModel(nil, "x"))
+}
