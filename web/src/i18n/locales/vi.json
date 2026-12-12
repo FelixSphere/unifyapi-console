@@ -5536,6 +5536,7 @@
     "Contract SLA, month to date": "SLA theo hợp đồng, từ đầu tháng",
     "Availability per pricing group and model: failed ÷ valid requests per five minutes, a window with fewer than 5 valid requests counts as 0. Below {{warning}}% is a warning; below {{critical}}% the commitment is broken.": "Mức khả dụng theo nhóm giá và mô hình: số yêu cầu lỗi ÷ số yêu cầu hợp lệ trong mỗi 5 phút; khung có ít hơn 5 yêu cầu hợp lệ được tính là 0. Dưới {{warning}}% là cảnh báo; dưới {{critical}}% là vi phạm cam kết.",
     "No contract SLA traffic this month yet.": "Tháng này chưa có lưu lượng thuộc SLA hợp đồng.",
+    "Unattributed platform refusals (refused before the key was read, so no customer is counted): {{count}} in {{windows}} five-minute windows.": "Từ chối của nền tảng không gán được (bị từ chối trước khi đọc khóa, không tính cho khách hàng nào): {{count}} trong {{windows}} khung năm phút.",
     "Valid requests": "Yêu cầu hợp lệ",
     "Failed requests": "Yêu cầu lỗi",
     "Windows with failures": "Khung có lỗi",

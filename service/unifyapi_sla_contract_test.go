@@ -563,3 +563,35 @@ func TestAggregatorCountsEachRowOnce(t *testing.T) {
 	}
 	assert.EqualValues(t, 4, ok, "the young row is counted once it settles")
 }
+
+// Refusals sent before the key was read, and the refusal counter's overflow,
+// name no customer. They are counted for the operator and never added to a
+// customer's figure.
+func TestUnattributedPlatformRefusalsAreShownButBelongToNoCustomer(t *testing.T) {
+	db := setupSLAContractDB(t)
+	at := time.Date(2026, 2, 10, 10, 2, 0, 0, utc8)
+	writeSLALogs(t, db, "Kingdee", slaLogBatch{"gpt-5", at, 9137, slaOK, 5})
+	for _, other := range []string{
+		`{"rejected":true,"status_code":503,"error_code":"server_busy","sla":{"final":false,"aggregate":true,"count":7,"status":503,"upstream_kind":"not_sent","refused_by":"overload","window_s":60}}`,
+		`{"rejected":true,"status_code":503,"error_code":"refusal_counter_overflow","sla":{"final":false,"aggregate":true,"count":3,"status":503,"upstream_kind":"not_sent","refused_by":"no_channel","window_s":60}}`,
+		// An overflow of the caller's own refusals is not platform shedding.
+		`{"rejected":true,"status_code":401,"error_code":"refusal_counter_overflow","sla":{"final":false,"aggregate":true,"count":11,"status":401,"upstream_kind":"not_sent","refused_by":"auth","window_s":60}}`,
+	} {
+		require.NoError(t, db.Create(&model.Log{Type: model.LogTypeError, CreatedAt: at.Unix(), Other: other}).Error)
+	}
+	now := time.Date(2026, 3, 15, 0, 0, 0, 0, time.UTC)
+	aggregateAll(t, now)
+
+	overview, err := BuildSLAContractOverview("2026-02", now)
+	require.NoError(t, err)
+	assert.EqualValues(t, 10, overview.UnattributedRefusals)
+	require.Len(t, overview.Unattributed, 1)
+	assert.Equal(t, "2026-02-10T10:00:00+08:00", overview.Unattributed[0].Start)
+	assert.Equal(t, map[string]int64{SLAClassFailedPlatform: 7, SLAClassFailedNoChannel: 3}, overview.Unattributed[0].Reasons)
+	require.Len(t, overview.Rows, 1, "no customer line for the empty group")
+	assert.Equal(t, "Kingdee", overview.Rows[0].Group)
+	assert.EqualValues(t, 0, overview.Rows[0].Failed)
+
+	_, err = ComputeSLAContract("", "2026-02", "", SLAContractOptions{UTCOffsetMinutes: 480}, now)
+	assert.Error(t, err, "nobody can ask for the empty group's figure")
+}

@@ -765,7 +765,11 @@ except a global outage published on the upstream's status page.
   customer relay row: a pricing group, an API key (channel tests and the
   playground have none), and `other.sla` with `final` or `aggregate` (a
   counter row stands for `count` requests). Rows without `other.sla` are
-  counted as `untracked`.
+  counted as `untracked`. Refusal counter rows with no group (the 503s sent
+  before the key is read, and the counter's overflow) are kept under the
+  empty group and model when their class is a failure, and shown in the
+  overview as unattributed platform refusals per window; no customer's
+  figure reads them.
 - **Classification** is `service.ClassifySLAContractRow`, one table
   (`SLAContractClasses`, served with the API). Where the rows cannot settle
   a question the request counts as failed: our figure must be at least as

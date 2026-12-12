@@ -267,10 +267,12 @@ func ListSLAContractChannelBuckets(group string, modelName string, channelIds []
 }
 
 // ListSLAContractGroups returns the groups with any bucket in [fromTs, toTs).
+// The empty group, which holds platform refusals no customer can be named
+// for, is not one of them.
 func ListSLAContractGroups(fromTs int64, toTs int64) ([]string, error) {
 	var groups []string
 	err := DB.Model(&SLAContractBucket{}).
-		Where("window_ts >= ? AND window_ts < ?", fromTs, toTs).
+		Where("window_ts >= ? AND window_ts < ? AND group_name <> ''", fromTs, toTs).
 		Distinct("group_name").Order("group_name").Pluck("group_name", &groups).Error
 	return groups, err
 }

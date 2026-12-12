@@ -5606,6 +5606,7 @@
     "Contract SLA, month to date": "Contract SLA, month to date",
     "Availability per pricing group and model: failed ÷ valid requests per five minutes, a window with fewer than 5 valid requests counts as 0. Below {{warning}}% is a warning; below {{critical}}% the commitment is broken.": "Availability per pricing group and model: failed ÷ valid requests per five minutes, a window with fewer than 5 valid requests counts as 0. Below {{warning}}% is a warning; below {{critical}}% the commitment is broken.",
     "No contract SLA traffic this month yet.": "No contract SLA traffic this month yet.",
+    "Unattributed platform refusals (refused before the key was read, so no customer is counted): {{count}} in {{windows}} five-minute windows.": "Unattributed platform refusals (refused before the key was read, so no customer is counted): {{count}} in {{windows}} five-minute windows.",
     "Valid requests": "Valid requests",
     "Failed requests": "Failed requests",
     "Windows with failures": "Windows with failures",

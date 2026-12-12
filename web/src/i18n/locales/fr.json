@@ -5536,6 +5536,7 @@
     "Contract SLA, month to date": "SLA contractuel, mois en cours",
     "Availability per pricing group and model: failed ÷ valid requests per five minutes, a window with fewer than 5 valid requests counts as 0. Below {{warning}}% is a warning; below {{critical}}% the commitment is broken.": "Disponibilité par groupe tarifaire et par modèle : requêtes en échec ÷ requêtes valides par tranche de cinq minutes ; une tranche de moins de 5 requêtes valides compte pour 0. Sous {{warning}} % : avertissement ; sous {{critical}} % : l'engagement n'est pas tenu.",
     "No contract SLA traffic this month yet.": "Aucun trafic soumis au SLA contractuel ce mois-ci.",
+    "Unattributed platform refusals (refused before the key was read, so no customer is counted): {{count}} in {{windows}} five-minute windows.": "Refus de la plateforme non attribués (refusés avant la lecture de la clé, donc imputés à aucun client) : {{count}} sur {{windows}} tranches de cinq minutes.",
     "Valid requests": "Requêtes valides",
     "Failed requests": "Requêtes en échec",
     "Windows with failures": "Tranches avec échecs",

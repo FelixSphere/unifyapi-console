@@ -177,6 +177,13 @@ export type ContractSLAOverview = {
     window_error_rate_above_percent: string
   }
   rows: ContractSLARow[]
+  unattributed_platform_refusals: {
+    start: string
+    start_ts: number
+    refusals: number
+    reasons: Record<string, number>
+  }[]
+  unattributed_platform_refusals_total: number
   aggregator: HealthAggregator
 }
 

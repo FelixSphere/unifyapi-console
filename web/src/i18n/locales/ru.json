@@ -5536,6 +5536,7 @@
     "Contract SLA, month to date": "SLA по договору, с начала месяца",
     "Availability per pricing group and model: failed ÷ valid requests per five minutes, a window with fewer than 5 valid requests counts as 0. Below {{warning}}% is a warning; below {{critical}}% the commitment is broken.": "Доступность по ценовой группе и модели: неудачные ÷ действительные запросы за каждые пять минут; окно с менее чем 5 действительными запросами считается равным 0. Ниже {{warning}}% — предупреждение; ниже {{critical}}% обязательство нарушено.",
     "No contract SLA traffic this month yet.": "В этом месяце ещё нет трафика по SLA договора.",
+    "Unattributed platform refusals (refused before the key was read, so no customer is counted): {{count}} in {{windows}} five-minute windows.": "Отказы платформы без привязки (отклонены до чтения ключа, ни одному клиенту не засчитываются): {{count}} в {{windows}} пятиминутных окнах.",
     "Valid requests": "Действительные запросы",
     "Failed requests": "Неудачные запросы",
     "Windows with failures": "Окна с ошибками",

@@ -711,11 +711,25 @@ type SLAContractOverviewRow struct {
 	Level               string `json:"level"`
 }
 
+// SLAUnattributedWindow is one five-minute window of platform refusals that
+// no customer can be named for (sent before the key was read, or folded into
+// the refusal counter's overflow). Counted for the operator, never for a
+// customer.
+type SLAUnattributedWindow struct {
+	Start    string           `json:"start"`
+	StartTs  int64            `json:"start_ts"`
+	Refusals int64            `json:"refusals"`
+	Reasons  map[string]int64 `json:"reasons"`
+}
+
 type SLAContractOverview struct {
-	Period     SLAContractPeriod          `json:"period"`
-	Thresholds map[string]string          `json:"thresholds"`
-	Rows       []SLAContractOverviewRow   `json:"rows"`
-	Aggregator SLAContractAggregatorState `json:"aggregator"`
+	Period     SLAContractPeriod        `json:"period"`
+	Thresholds map[string]string        `json:"thresholds"`
+	Rows       []SLAContractOverviewRow `json:"rows"`
+	// Platform refusals with no customer, per window, and their sum.
+	Unattributed         []SLAUnattributedWindow    `json:"unattributed_platform_refusals"`
+	UnattributedRefusals int64                      `json:"unattributed_platform_refusals_total"`
+	Aggregator           SLAContractAggregatorState `json:"aggregator"`
 }
 
 // SLAContractMonth computes every group with traffic in the month.
@@ -762,6 +776,30 @@ func BuildSLAContractOverview(month string, now time.Time) (*SLAContractOverview
 		},
 		Rows:       []SLAContractOverviewRow{},
 		Aggregator: SLAContractAggregatorStatus(),
+	}
+	unattributed, err := model.SumSLAContractWindows("", "", period.StartTs, period.EndTs)
+	if err != nil {
+		return nil, err
+	}
+	overview.Unattributed = []SLAUnattributedWindow{}
+	for _, w := range unattributed {
+		refusals := slaFailedOf(w.SLAContractCounts)
+		if refusals == 0 {
+			continue
+		}
+		reasons := map[string]int64{}
+		for _, class := range slaFailedClasses {
+			if n := *w.Counter(class); n > 0 {
+				reasons[class] = n
+			}
+		}
+		overview.Unattributed = append(overview.Unattributed, SLAUnattributedWindow{
+			Start:    time.Unix(w.WindowTs, 0).In(period.zone).Format(time.RFC3339),
+			StartTs:  w.WindowTs,
+			Refusals: refusals,
+			Reasons:  reasons,
+		})
+		overview.UnattributedRefusals += refusals
 	}
 	for _, result := range results {
 		for _, m := range result.Models {

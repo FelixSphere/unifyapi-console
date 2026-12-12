@@ -356,10 +356,30 @@ func SLAContractRowFromLog(row model.SLAContractLogRow) (SLAContractRow, bool) {
 	if row.GroupName == "" || row.TokenId <= 0 || strings.HasPrefix(row.TokenName, "playground-") {
 		return SLAContractRow{}, false
 	}
+	return parseSLAContractRow(row), true
+}
+
+// SLAContractUnattributedRowFromLog reads a refusal counter row that has no
+// pricing group: the 503s of the concurrency cap and the load shedder, sent
+// before the key is read, and the counter's overflow rows. They belong to no
+// customer and are never added to one; they are kept so the operator sees
+// platform shedding.
+func SLAContractUnattributedRowFromLog(row model.SLAContractLogRow) (SLAContractRow, bool) {
+	if row.Type != model.LogTypeError || row.GroupName != "" {
+		return SLAContractRow{}, false
+	}
+	out := parseSLAContractRow(row)
+	if !out.HasSLA || !out.Aggregate {
+		return SLAContractRow{}, false
+	}
+	return out, true
+}
+
+func parseSLAContractRow(row model.SLAContractLogRow) SLAContractRow {
 	out := SLAContractRow{Type: row.Type, Count: 1}
 	var other slaContractLogOther
 	if row.Other == "" || common.UnmarshalJsonStr(row.Other, &other) != nil || other.Sla == nil {
-		return out, true
+		return out
 	}
 	sla := other.Sla
 	out.HasSLA = true
@@ -394,5 +414,5 @@ func SLAContractRowFromLog(row model.SLAContractLogRow) (SLAContractRow, bool) {
 	out.ErrorType = other.ErrorType
 	out.ErrorText = row.Content + "\n" + other.AdminInfo.UpstreamError
 	out.Degraded = sla.Degraded
-	return out, true
+	return out
 }

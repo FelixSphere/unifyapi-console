@@ -143,18 +143,29 @@ type slaContractBucketKey struct {
 // row counted at all.
 func FoldSLAContractRow(buckets map[slaContractBucketKey]*model.SLAContractBucket, logRow model.SLAContractLogRow) bool {
 	row, ok := SLAContractRowFromLog(logRow)
-	if !ok {
-		return false
-	}
-	class := ClassifySLAContractRow(row)
-	if class == "" {
-		return false
-	}
 	key := slaContractBucketKey{
 		group:     logRow.GroupName,
 		model:     logRow.ModelName,
 		windowTs:  logRow.CreatedAt - logRow.CreatedAt%model.SLAContractWindowSeconds,
 		channelId: logRow.ChannelId,
+	}
+	if !ok {
+		// A platform refusal no customer can be named for goes under the
+		// empty group and model, which no customer figure reads.
+		row, ok = SLAContractUnattributedRowFromLog(logRow)
+		if !ok {
+			return false
+		}
+		key.model, key.channelId = "", 0
+	}
+	class := ClassifySLAContractRow(row)
+	if class == "" {
+		return false
+	}
+	if key.group == "" {
+		if info, known := SLAContractClassInfoOf(class); !known || !info.Failed {
+			return false
+		}
 	}
 	bucket, exists := buckets[key]
 	if !exists {

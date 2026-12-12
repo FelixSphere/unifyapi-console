@@ -5540,6 +5540,7 @@
     "Contract SLA, month to date": "合約 SLA（本月至今）",
     "Availability per pricing group and model: failed ÷ valid requests per five minutes, a window with fewer than 5 valid requests counts as 0. Below {{warning}}% is a warning; below {{critical}}% the commitment is broken.": "依計費分組與模型統計的可用性：每 5 分鐘的失敗請求 ÷ 有效請求，有效請求少於 5 個的時間窗計為 0。低於 {{warning}}% 為警告；低於 {{critical}}% 即違反承諾。",
     "No contract SLA traffic this month yet.": "本月尚無合約 SLA 流量。",
+    "Unattributed platform refusals (refused before the key was read, so no customer is counted): {{count}} in {{windows}} five-minute windows.": "無法歸屬的平台拒絕（在讀取金鑰前即被拒絕，不計入任何客戶）：{{windows}} 個五分鐘時間窗內共 {{count}} 次。",
     "Valid requests": "有效請求",
     "Failed requests": "失敗請求",
     "Windows with failures": "有失敗的時間窗",

@@ -132,6 +132,17 @@ export function ContractSLASection() {
             </TableBody>
           </Table>
         ) : null}
+        {data && data.unattributed_platform_refusals_total > 0 ? (
+          <p className='text-muted-foreground mt-3 text-sm'>
+            {t(
+              'Unattributed platform refusals (refused before the key was read, so no customer is counted): {{count}} in {{windows}} five-minute windows.',
+              {
+                count: data.unattributed_platform_refusals_total,
+                windows: data.unattributed_platform_refusals.length,
+              }
+            )}
+          </p>
+        ) : null}
       </CardContent>
     </Card>
   )
