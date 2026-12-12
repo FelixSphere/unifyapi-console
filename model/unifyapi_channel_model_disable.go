@@ -11,19 +11,65 @@ package model
 import (
 	"fmt"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
-// ChannelModelDisabledKey is the other_info key that records the models
-// automatic disabling took off a channel that serves several models, as
-// {"<model>": {"reason": "...", "time": <unix>}}. It is the record the cache
-// routes by; the abilities rows are written to match so the database path
-// routes the same way. A channel that never had a model disabled has no key,
-// and every path below then does exactly what it did before.
-const ChannelModelDisabledKey = "auto_disabled_models"
+// ChannelModelDisable is one model automatic disabling took off one channel
+// that serves several models. It is a table of its own, not a key in
+// channels.other_info, so no whole-row channel save (SaveWithoutKey,
+// UpdateChannelStatus, the admin editor, a PATCH of other_info) can overwrite
+// or resurrect it, and every write is a single-row insert or delete.
+//
+// A row routes nothing once ExpiresAt passes: the cache ignores it at its next
+// rebuild, and the sweeper deletes it and re-enables the abilities rows. So a
+// model never stays off for longer than the expiry, whether or not the channel
+// test can exercise it; real traffic or the next test decides again.
+type ChannelModelDisable struct {
+	ChannelId  int    `json:"channel_id" gorm:"primaryKey;autoIncrement:false"`
+	Model      string `json:"model" gorm:"type:varchar(255);primaryKey;autoIncrement:false"`
+	Reason     string `json:"reason" gorm:"type:text"`
+	DisabledAt int64  `json:"disabled_at" gorm:"bigint;index"`
+	ExpiresAt  int64  `json:"expires_at" gorm:"bigint;index"`
+}
+
+// The table is created by the master's migration. A slave that has not seen
+// it yet, or a test database without it, reads nothing from it rather than
+// failing a query, which on PostgreSQL would also abort the surrounding
+// transaction. The answer is remembered per DB handle; inside a transaction
+// the question is asked on the transaction, never on DB, which may have no
+// free connection while the transaction holds one.
+var channelModelDisableTableDB atomic.Pointer[gorm.DB]
+
+func channelModelDisableTableExists(db *gorm.DB) bool {
+	if db == nil {
+		return false
+	}
+	if DB != nil && channelModelDisableTableDB.Load() == DB {
+		return true
+	}
+	if !db.Migrator().HasTable(&ChannelModelDisable{}) {
+		return false
+	}
+	if db == DB {
+		channelModelDisableTableDB.Store(DB)
+	}
+	return true
+}
+
+func MigrateChannelModelDisables() error {
+	if err := DB.AutoMigrate(&ChannelModelDisable{}); err != nil {
+		return err
+	}
+	channelModelDisableTableDB.Store(DB)
+	return nil
+}
 
 // servedModelNames is the set of model names a channel serves, trimmed and
 // without empties or repeats.
@@ -58,24 +104,6 @@ func (channel *Channel) ServesModel(modelName string) bool {
 	return false
 }
 
-// AutoDisabledModels returns the models automatically disabled on this
-// channel, or nil. It does not parse other_info unless the key is in it, so
-// the cache rebuild costs nothing extra for channels without one.
-func (channel *Channel) AutoDisabledModels() map[string]bool {
-	if channel == nil || !strings.Contains(channel.OtherInfo, ChannelModelDisabledKey) {
-		return nil
-	}
-	raw, ok := channel.GetOtherInfo()[ChannelModelDisabledKey].(map[string]interface{})
-	if !ok || len(raw) == 0 {
-		return nil
-	}
-	models := make(map[string]bool, len(raw))
-	for name := range raw {
-		models[name] = true
-	}
-	return models
-}
-
 // ChannelDisableModelName is the model a failed request is judged under: the
 // name of its first attempt (the one abilities and selection route by), else
 // the name the distributor stored.
@@ -89,94 +117,180 @@ func ChannelDisableModelName(c *gin.Context) string {
 	return c.GetString("original_model")
 }
 
-// DisableChannelModel takes one model off a channel: it records the model in
-// other_info, disables that channel x model in every group's abilities row,
-// and drops the channel from that model's routing in the cache. The channel
-// and its other models are untouched. It returns false when there is nothing
-// to do (no such channel or model, or already disabled).
-func DisableChannelModel(channelId int, modelName string, reason string) bool {
-	return setChannelModelDisabled(channelId, modelName, true, reason)
+func channelModelDisableExpiry() time.Duration {
+	minutes := operation_setting.ChannelModelDisableMinutes
+	if minutes <= 0 {
+		minutes = operation_setting.DefaultChannelModelDisableMinutes
+	}
+	return time.Duration(minutes) * time.Minute
 }
 
-// EnableChannelModel undoes DisableChannelModel. The abilities rows are
-// enabled only while the channel itself is enabled; the cache routes the model
-// again at its next sync, exactly as it does for a re-enabled channel.
-func EnableChannelModel(channelId int, modelName string) bool {
-	return setChannelModelDisabled(channelId, modelName, false, "")
+func channelModelDisableEscalateWindow() time.Duration {
+	minutes := operation_setting.ChannelModelDisableEscalateMinutes
+	if minutes <= 0 {
+		minutes = operation_setting.DefaultChannelModelDisableEscalateMinutes
+	}
+	return time.Duration(minutes) * time.Minute
 }
 
-func setChannelModelDisabled(channelId int, modelName string, disable bool, reason string) bool {
+type ChannelModelDisableResult int
+
+const (
+	// ChannelModelAlreadyDisabled: an unexpired record exists; nothing changed.
+	ChannelModelAlreadyDisabled ChannelModelDisableResult = iota
+	// ChannelModelDisabled: the model alone is off on this channel.
+	ChannelModelDisabled
+	// ChannelModelEscalate: another model of the same channel was disabled
+	// within the escalation window, so the error is the key's, not the
+	// model's. The caller disables the channel and clears the records.
+	ChannelModelEscalate
+)
+
+// DisableChannelModel records the model as disabled on the channel until the
+// expiry, disables that channel x model in every group's abilities row, and
+// drops the channel from that model's routing in the live cache.
+func DisableChannelModel(channelId int, modelName string, reason string) (ChannelModelDisableResult, error) {
 	modelName = strings.TrimSpace(modelName)
-	if modelName == "" {
-		return false
+	if !channelModelDisableTableExists(DB) {
+		return ChannelModelEscalate, fmt.Errorf("table %s is missing", "channel_model_disables")
 	}
-	// The same lock UpdateChannelStatus holds, so the two never write
-	// other_info from stale copies at the same time.
-	channelStatusLock.Lock()
-	defer channelStatusLock.Unlock()
-
-	channel, err := GetChannelById(channelId, false)
-	if err != nil {
-		return false
+	now := time.Now()
+	// An expired row that the sweeper has not removed yet is replaced, so a
+	// model that fails again after its expiry is disabled again.
+	if err := DB.Where("channel_id = ? AND model = ? AND expires_at <= ?", channelId, modelName, now.Unix()).
+		Delete(&ChannelModelDisable{}).Error; err != nil {
+		return ChannelModelAlreadyDisabled, err
 	}
-	info := channel.GetOtherInfo()
-	disabled, _ := info[ChannelModelDisabledKey].(map[string]interface{})
-	_, already := disabled[modelName]
-	if disable == already {
-		return false
+	record := &ChannelModelDisable{
+		ChannelId:  channelId,
+		Model:      modelName,
+		Reason:     reason,
+		DisabledAt: now.Unix(),
+		ExpiresAt:  now.Add(channelModelDisableExpiry()).Unix(),
 	}
-	if disable {
-		if !channel.ServesModel(modelName) {
-			return false
-		}
-		if disabled == nil {
-			disabled = make(map[string]interface{})
-		}
-		disabled[modelName] = map[string]interface{}{
-			"reason": reason,
-			"time":   common.GetTimestamp(),
-		}
-	} else {
-		delete(disabled, modelName)
+	inserted := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(record)
+	if inserted.Error != nil {
+		return ChannelModelAlreadyDisabled, inserted.Error
 	}
-	if len(disabled) == 0 {
-		delete(info, ChannelModelDisabledKey)
-	} else {
-		info[ChannelModelDisabledKey] = disabled
+	if inserted.RowsAffected == 0 {
+		return ChannelModelAlreadyDisabled, nil
 	}
-	channel.SetOtherInfo(info)
-
-	err = DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&Channel{}).Where("id = ?", channelId).Update("other_info", channel.OtherInfo).Error; err != nil {
-			return err
-		}
-		enabled := !disable && channel.Status == common.ChannelStatusEnabled
-		if disable || enabled {
-			return tx.Model(&Ability{}).Where("channel_id = ? AND model = ?", channelId, modelName).
-				Select("enabled").Update("enabled", enabled).Error
-		}
-		return nil
-	})
-	if err != nil {
-		common.SysLog(fmt.Sprintf("failed to update model status: channel_id=%d, model=%s, disable=%t, error=%v", channelId, modelName, disable, err))
-		return false
+	// Counted after the insert: two models failing at once on two nodes both
+	// see each other's row, so at least one of them escalates.
+	var recent int64
+	if err := DB.Model(&ChannelModelDisable{}).
+		Where("channel_id = ? AND disabled_at >= ? AND expires_at > ?", channelId, now.Add(-channelModelDisableEscalateWindow()).Unix(), now.Unix()).
+		Count(&recent).Error; err != nil {
+		return ChannelModelDisabled, err
 	}
-	cacheUpdateChannelModelDisabled(channelId, modelName, channel.OtherInfo, disable)
-	return true
+	if recent >= 2 {
+		return ChannelModelEscalate, nil
+	}
+	if err := DB.Model(&Ability{}).Where("channel_id = ? AND model = ?", channelId, modelName).
+		Select("enabled").Update("enabled", false).Error; err != nil {
+		return ChannelModelDisabled, err
+	}
+	cacheRemoveChannelModel(channelId, modelName)
+	return ChannelModelDisabled, nil
 }
 
-func cacheUpdateChannelModelDisabled(channelId int, modelName string, otherInfo string, disable bool) {
+// EnableChannelModel removes the record and, while the channel itself is
+// enabled, re-enables its abilities rows. The cache routes the model again at
+// its next rebuild, as it does for a re-enabled channel. False when there was
+// no record.
+func EnableChannelModel(channelId int, modelName string) bool {
+	return deleteChannelModelDisables(DB.Where("channel_id = ? AND model = ?", channelId, strings.TrimSpace(modelName))) > 0
+}
+
+// ClearChannelModelDisables removes every record of the channel.
+func ClearChannelModelDisables(channelId int) int {
+	return deleteChannelModelDisables(DB.Where("channel_id = ?", channelId))
+}
+
+// ExpireChannelModelDisables removes every record whose expiry has passed and
+// re-enables its abilities rows. The cache already ignores such rows.
+func ExpireChannelModelDisables() int {
+	return deleteChannelModelDisables(DB.Where("expires_at <= ?", time.Now().Unix()))
+}
+
+func deleteChannelModelDisables(query *gorm.DB) int {
+	if !channelModelDisableTableExists(DB) {
+		return 0
+	}
+	var rows []ChannelModelDisable
+	if err := query.Find(&rows).Error; err != nil {
+		common.SysLog(fmt.Sprintf("failed to read disabled models: %v", err))
+		return 0
+	}
+	removed := 0
+	for _, row := range rows {
+		// Conditional on the row read, so a model disabled again in between
+		// (a new DisabledAt) is not removed by a stale read.
+		result := DB.Where("channel_id = ? AND model = ? AND disabled_at = ?", row.ChannelId, row.Model, row.DisabledAt).
+			Delete(&ChannelModelDisable{})
+		if result.Error != nil || result.RowsAffected == 0 {
+			continue
+		}
+		removed++
+		err := DB.Model(&Ability{}).
+			Where("channel_id = ? AND model = ? AND channel_id IN (?)", row.ChannelId, row.Model,
+				DB.Model(&Channel{}).Select("id").Where("id = ? AND status = ?", row.ChannelId, common.ChannelStatusEnabled)).
+			Select("enabled").Update("enabled", true).Error
+		if err != nil {
+			common.SysLog(fmt.Sprintf("failed to re-enable model: channel_id=%d, model=%s, error=%v", row.ChannelId, row.Model, err))
+		}
+	}
+	return removed
+}
+
+// ActiveChannelModelDisables returns the unexpired records of the given
+// channels (all channels when none are given), keyed by channel.
+func ActiveChannelModelDisables(channelIds ...int) map[int][]ChannelModelDisable {
+	return activeChannelModelDisables(DB, channelIds...)
+}
+
+func activeChannelModelDisables(db *gorm.DB, channelIds ...int) map[int][]ChannelModelDisable {
+	if db == nil || !channelModelDisableTableExists(db) {
+		return nil
+	}
+	query := db.Where("expires_at > ?", time.Now().Unix())
+	if len(channelIds) > 0 {
+		query = query.Where("channel_id IN ?", channelIds)
+	}
+	var rows []ChannelModelDisable
+	if err := query.Order("channel_id, model").Find(&rows).Error; err != nil {
+		common.SysLog(fmt.Sprintf("failed to read disabled models: %v", err))
+		return nil
+	}
+	byChannel := make(map[int][]ChannelModelDisable)
+	for _, row := range rows {
+		byChannel[row.ChannelId] = append(byChannel[row.ChannelId], row)
+	}
+	return byChannel
+}
+
+func disabledModelSet(rows []ChannelModelDisable) map[string]bool {
+	if len(rows) == 0 {
+		return nil
+	}
+	set := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		set[row.Model] = true
+	}
+	return set
+}
+
+// ActiveDisabledModels is the set of models currently disabled on a channel.
+func ActiveDisabledModels(channelId int) map[string]bool {
+	return disabledModelSet(ActiveChannelModelDisables(channelId)[channelId])
+}
+
+func cacheRemoveChannelModel(channelId int, modelName string) {
 	if !common.MemoryCacheEnabled {
 		return
 	}
 	channelSyncLock.Lock()
 	defer channelSyncLock.Unlock()
-	if cached, ok := channelsIDM[channelId]; ok {
-		cached.OtherInfo = otherInfo
-	}
-	if !disable {
-		return
-	}
 	for group, model2channels := range group2model2channels {
 		channels := model2channels[modelName]
 		for i, id := range channels {
@@ -188,34 +302,59 @@ func cacheUpdateChannelModelDisabled(channelId int, modelName string, otherInfo 
 	}
 }
 
-// reapplyChannelModelDisables keeps a channel's disabled models disabled in
-// abilities after a write that enabled every row of the channel (a channel
-// re-enabled by status or tag). Channels without a record are not touched.
-func reapplyChannelModelDisables(channels []*Channel) {
-	for _, channel := range channels {
-		disabled := channel.AutoDisabledModels()
-		if len(disabled) == 0 {
-			continue
+// reapplyChannelModelDisables keeps disabled models disabled in abilities
+// after a write that enabled every row of the given channels.
+func reapplyChannelModelDisables(channelIds []int) {
+	if len(channelIds) == 0 {
+		return
+	}
+	for channelId, rows := range ActiveChannelModelDisables(channelIds...) {
+		models := make([]string, 0, len(rows))
+		for _, row := range rows {
+			models = append(models, row.Model)
 		}
-		models := make([]string, 0, len(disabled))
-		for name := range disabled {
-			models = append(models, name)
-		}
-		err := DB.Model(&Ability{}).Where("channel_id = ? AND model IN ?", channel.Id, models).
+		err := DB.Model(&Ability{}).Where("channel_id = ? AND model IN ?", channelId, models).
 			Select("enabled").Update("enabled", false).Error
 		if err != nil {
-			common.SysLog(fmt.Sprintf("failed to keep models disabled: channel_id=%d, error=%v", channel.Id, err))
+			common.SysLog(fmt.Sprintf("failed to keep models disabled: channel_id=%d, error=%v", channelId, err))
 		}
 	}
 }
 
-func reapplyChannelModelDisablesWhere(query string, args ...interface{}) {
-	var channels []*Channel
-	err := DB.Select("id", "other_info").Where(query, args...).
-		Where("other_info LIKE ?", "%"+ChannelModelDisabledKey+"%").Find(&channels).Error
-	if err != nil {
-		common.SysLog(fmt.Sprintf("failed to read disabled models: error=%v", err))
+// dropRemovedModelDisables deletes the records of models the channel no
+// longer lists, so a model added back later does not inherit one.
+func dropRemovedModelDisables(tx *gorm.DB, channel *Channel) error {
+	if !channelModelDisableTableExists(tx) {
+		return nil
+	}
+	query := tx.Where("channel_id = ?", channel.Id)
+	if served := servedModelNames(channel.Models); len(served) > 0 {
+		query = query.Where("model NOT IN ?", served)
+	}
+	return query.Delete(&ChannelModelDisable{}).Error
+}
+
+// StartChannelModelDisableSweeper expires records once a minute on the
+// master node. Routing does not wait for it (the cache ignores expired rows);
+// it puts the abilities rows back, which the database routing path and the
+// model list read.
+func StartChannelModelDisableSweeper() {
+	if !common.IsMasterNode {
 		return
 	}
-	reapplyChannelModelDisables(channels)
+	go func() {
+		for {
+			time.Sleep(time.Minute)
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						common.SysLog(fmt.Sprintf("disabled-model sweeper panic: %v", r))
+					}
+				}()
+				if n := ExpireChannelModelDisables(); n > 0 {
+					common.SysLog(fmt.Sprintf("%d disabled channel models expired and route again", n))
+				}
+			}()
+		}
+	}()
 }

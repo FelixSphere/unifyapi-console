@@ -53,6 +53,9 @@ func InitChannelCache() {
 	// UNIFYAPI-FORK: every pricing group routes through every channel; see
 	// unifyapi_pricing_group_channel_access.go.
 	pricingGroups := routingPricingGroups()
+	// UNIFYAPI-FORK: models automatic disabling took off a channel, until
+	// their expiry; see unifyapi_channel_model_disable.go.
+	modelDisables := ActiveChannelModelDisables()
 	for _, channel := range channels {
 		if channel.Status != common.ChannelStatusEnabled {
 			continue // skip disabled channels
@@ -67,7 +70,7 @@ func InitChannelCache() {
 			models := strings.Split(channel.Models, ",")
 			// UNIFYAPI-FORK: a model automatic disabling took off a channel is
 			// not routed to it; see unifyapi_channel_model_disable.go.
-			autoDisabled := channel.AutoDisabledModels()
+			autoDisabled := disabledModelSet(modelDisables[channel.Id])
 			for _, model := range models {
 				if autoDisabled[strings.TrimSpace(model)] {
 					continue

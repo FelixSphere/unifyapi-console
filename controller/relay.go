@@ -508,10 +508,15 @@ func processChannelError(c *gin.Context, channelError types.ChannelError, err *t
 		// models disables that model only; see
 		// service/unifyapi_channel_disable_scope.go. The name is read here,
 		// not in the goroutine, for the reason given above.
+		// The channel test runs it inline to count what was disabled.
 		disableModel := model.ChannelDisableModelName(c)
-		gopool.Go(func() {
-			service.DisableChannelOrModel(channelError, disableModel, err, err.ErrorWithStatusCode())
-		})
+		if c.GetBool(channelTestDisablesInline) {
+			c.Set(channelTestDisableOutcome, service.DisableChannelOrModel(channelError, disableModel, err, err.ErrorWithStatusCode()))
+		} else {
+			gopool.Go(func() {
+				service.DisableChannelOrModel(channelError, disableModel, err, err.ErrorWithStatusCode())
+			})
+		}
 	}
 
 	if constant.ErrorLogEnabled && types.IsRecordErrorLog(err) {

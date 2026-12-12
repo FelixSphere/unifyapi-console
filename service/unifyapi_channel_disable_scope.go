@@ -11,6 +11,8 @@ package service
 import (
 	"fmt"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
@@ -94,44 +96,93 @@ func isModelScopedDisableKeyword(keyword string) bool {
 	return false
 }
 
-// DisableChannelOrModel is what the relay calls once ShouldDisableChannel has
-// said yes. A model-level error on a channel that serves more than one model,
-// including modelName, disables that model alone; everything else goes to
-// DisableChannel unchanged.
-func DisableChannelOrModel(channelError types.ChannelError, modelName string, err *types.NewAPIError, reason string) {
+// DisableOutcome is what DisableChannelOrModel took out of service.
+type DisableOutcome int
+
+const (
+	DisableOutcomeNone DisableOutcome = iota
+	// DisableOutcomeChannel: DisableChannel ran, as it always did.
+	DisableOutcomeChannel
+	// DisableOutcomeModel: one model of the channel, until its expiry.
+	DisableOutcomeModel
+)
+
+// DisableChannelOrModel is what the relay and the channel test call once
+// ShouldDisableChannel has said yes. A model-level error disables that model
+// alone only on a single-key channel that serves several models including
+// it; everything else goes to DisableChannel exactly as before. A multi-key
+// channel keeps upstream's per-key disabling: one key's error is the key's.
+func DisableChannelOrModel(channelError types.ChannelError, modelName string, err *types.NewAPIError, reason string) DisableOutcome {
 	if modelName != "" && ChannelDisableScopeFor(err) == DisableScopeModel {
 		channel, lookupErr := model.CacheGetChannel(channelError.ChannelId)
-		if lookupErr == nil && channel != nil && channel.ServesManyModels() && channel.ServesModel(modelName) {
-			DisableChannelModel(channelError, modelName, reason)
-			return
+		if lookupErr == nil && channel != nil && !channel.ChannelInfo.IsMultiKey && !channelError.IsMultiKey &&
+			channel.ServesManyModels() && channel.ServesModel(modelName) {
+			return disableChannelModel(channelError, modelName, reason)
 		}
 	}
 	DisableChannel(channelError, reason)
+	return DisableOutcomeChannel
 }
 
-func DisableChannelModel(channelError types.ChannelError, modelName string, reason string) {
+func disableChannelModel(channelError types.ChannelError, modelName string, reason string) DisableOutcome {
 	common.SysLog(fmt.Sprintf("通道「%s」（#%d）模型 %s 发生错误，准备禁用该模型，原因：%s", channelError.ChannelName, channelError.ChannelId, modelName, common.LocalLogPreview(reason)))
 	if !channelError.AutoBan {
 		common.SysLog(fmt.Sprintf("通道「%s」（#%d）未启用自动禁用功能，跳过禁用操作", channelError.ChannelName, channelError.ChannelId))
-		return
+		return DisableOutcomeNone
 	}
-	if model.DisableChannelModel(channelError.ChannelId, modelName, reason) {
-		subject := fmt.Sprintf("通道「%s」（#%d）的模型 %s 已被禁用", channelError.ChannelName, channelError.ChannelId, modelName)
-		content := fmt.Sprintf("通道「%s」（#%d）的模型 %s 已被禁用，其他模型不受影响，原因：%s", channelError.ChannelName, channelError.ChannelId, modelName, reason)
-		NotifyRootUser(formatModelNotifyType(channelError.ChannelId, modelName, common.ChannelStatusAutoDisabled), subject, content)
+	result, err := model.DisableChannelModel(channelError.ChannelId, modelName, reason)
+	if err != nil {
+		common.SysLog(fmt.Sprintf("通道「%s」（#%d）模型 %s 禁用失败，改为禁用整个通道：%v", channelError.ChannelName, channelError.ChannelId, modelName, err))
+		result = model.ChannelModelEscalate
 	}
+	switch result {
+	case model.ChannelModelAlreadyDisabled:
+		return DisableOutcomeModel
+	case model.ChannelModelEscalate:
+		// Two models of one key failing in a short window is the key, the
+		// account or the project: do what upstream does, then drop the
+		// per-model records so nothing outlives the channel's own state.
+		common.SysLog(fmt.Sprintf("通道「%s」（#%d）短时间内多个模型出错，按密钥级错误禁用整个通道", channelError.ChannelName, channelError.ChannelId))
+		DisableChannel(channelError, reason)
+		model.ClearChannelModelDisables(channelError.ChannelId)
+		return DisableOutcomeChannel
+	}
+	subject := fmt.Sprintf("通道「%s」（#%d）的模型 %s 已被禁用", channelError.ChannelName, channelError.ChannelId, modelName)
+	content := fmt.Sprintf("通道「%s」（#%d）的模型 %s 已被禁用 %d 分钟，其他模型不受影响，原因：%s", channelError.ChannelName, channelError.ChannelId, modelName, effectiveModelDisableMinutes(), reason)
+	notifyChannelModel(channelError.ChannelId, modelName, common.ChannelStatusAutoDisabled, subject, content)
+	return DisableOutcomeModel
+}
+
+func effectiveModelDisableMinutes() int {
+	if operation_setting.ChannelModelDisableMinutes > 0 {
+		return operation_setting.ChannelModelDisableMinutes
+	}
+	return operation_setting.DefaultChannelModelDisableMinutes
 }
 
 func EnableChannelModel(channelId int, channelName string, modelName string) bool {
 	if !model.EnableChannelModel(channelId, modelName) {
 		return false
 	}
-	common.SysLog(fmt.Sprintf("通道「%s」（#%d）模型 %s 测试成功，已重新启用", channelName, channelId, modelName))
+	common.SysLog(fmt.Sprintf("通道「%s」（#%d）模型 %s 已重新启用", channelName, channelId, modelName))
 	subject := fmt.Sprintf("通道「%s」（#%d）的模型 %s 已被启用", channelName, channelId, modelName)
-	NotifyRootUser(formatModelNotifyType(channelId, modelName, common.ChannelStatusEnabled), subject, subject)
+	notifyChannelModel(channelId, modelName, common.ChannelStatusEnabled, subject, subject)
 	return true
 }
 
-func formatModelNotifyType(channelId int, modelName string, status int) string {
-	return fmt.Sprintf("%s:%s", formatNotifyType(channelId, status), modelName)
+// A flapping model notifies at most once per kind per channel x model in
+// this interval, per process.
+const channelModelNotifyInterval = time.Hour
+
+var channelModelNotified sync.Map // "<channel>|<model>|<status>" -> time.Time
+
+func notifyChannelModel(channelId int, modelName string, status int, subject string, content string) {
+	key := fmt.Sprintf("%d|%s|%d", channelId, modelName, status)
+	now := time.Now()
+	if last, ok := channelModelNotified.Load(key); ok && now.Sub(last.(time.Time)) < channelModelNotifyInterval {
+		common.SysLog(fmt.Sprintf("notification suppressed (sent within %s): %s", channelModelNotifyInterval, subject))
+		return
+	}
+	channelModelNotified.Store(key, now)
+	NotifyRootUser(fmt.Sprintf("%s:%s", formatNotifyType(channelId, status), modelName), subject, content)
 }

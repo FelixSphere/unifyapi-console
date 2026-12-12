@@ -175,6 +175,8 @@ func GetAllChannels(c *gin.Context) {
 		// UNIFYAPI-FORK: for the vendor icon on the admin channel list.
 		datum.ModelVendor = service.ChannelModelVendor(datum.Models)
 	}
+	// UNIFYAPI-FORK: models disabled alone, for the badge on the list.
+	fillAutoDisabledModels(channelData)
 
 	countQuery := buildChannelListQuery(groupFilter, statusFilter, -1)
 	var results []struct {
@@ -390,6 +392,8 @@ func SearchChannels(c *gin.Context) {
 		// UNIFYAPI-FORK: for the vendor icon on the admin channel list.
 		datum.ModelVendor = service.ChannelModelVendor(datum.Models)
 	}
+	// UNIFYAPI-FORK: as GetAllChannels.
+	fillAutoDisabledModels(pagedData)
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -416,6 +420,8 @@ func GetChannel(c *gin.Context) {
 	}
 	if channel != nil {
 		clearChannelInfo(channel)
+		// UNIFYAPI-FORK: models disabled alone, for the edit view.
+		fillAutoDisabledModels([]*model.Channel{channel})
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,

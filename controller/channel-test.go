@@ -1048,8 +1048,13 @@ func performChannelTests(ctx context.Context, channels []*model.Channel, testUse
 
 		// disable channel
 		if allowDisable && isChannelEnabled && shouldBanChannel && channel.GetAutoBan() {
-			processChannelError(result.context, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(result.context, constant.ContextKeyChannelKey), channel.GetAutoBan()), newAPIError)
-			summary.Disabled++
+			// UNIFYAPI-FORK: counted only when the channel itself was
+			// disabled, not one of its models; see unifyapi_channel_model_retest.go.
+			if channelTestDisabledChannel(result.context, func() {
+				processChannelError(result.context, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(result.context, constant.ContextKeyChannelKey), channel.GetAutoBan()), newAPIError)
+			}) {
+				summary.Disabled++
+			}
 		}
 
 		// enable channel
@@ -1060,7 +1065,7 @@ func performChannelTests(ctx context.Context, channels []*model.Channel, testUse
 
 		// UNIFYAPI-FORK: models disabled alone on this channel are re-tested
 		// one by one and re-enabled on success, under the same switch.
-		summary.Enabled += retestAutoDisabledModels(ctx, channel, testUserID)
+		summary.Enabled += retestAutoDisabledModels(ctx, channel, testUserID, channelTestedModel(result.context), result.localErr == nil && newAPIError == nil)
 
 		channel.UpdateResponseTime(milliseconds)
 		if common.RequestInterval > 0 {

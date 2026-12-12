@@ -221,9 +221,14 @@ func (channel *Channel) AddAbilities(tx *gorm.DB) error {
 	// UNIFYAPI-FORK: every pricing group routes through every channel; see
 	// unifyapi_pricing_group_channel_access.go.
 	groups_ := channel.routingGroups(routingPricingGroups())
+	// choose DB or provided tx
+	useDB := DB
+	if tx != nil {
+		useDB = tx
+	}
 	// UNIFYAPI-FORK: a model automatic disabling took off this channel stays
 	// off when its abilities are rebuilt; see unifyapi_channel_model_disable.go.
-	autoDisabled := channel.AutoDisabledModels()
+	autoDisabled := disabledModelSet(activeChannelModelDisables(useDB, channel.Id)[channel.Id])
 	abilitySet := make(map[string]struct{})
 	abilities := make([]Ability, 0, len(models_))
 	for _, model := range models_ {
@@ -248,11 +253,6 @@ func (channel *Channel) AddAbilities(tx *gorm.DB) error {
 	if len(abilities) == 0 {
 		return nil
 	}
-	// choose DB or provided tx
-	useDB := DB
-	if tx != nil {
-		useDB = tx
-	}
 	for _, chunk := range lo.Chunk(abilities, 50) {
 		err := useDB.Clauses(clause.OnConflict{DoNothing: true}).Create(&chunk).Error
 		if err != nil {
@@ -263,6 +263,8 @@ func (channel *Channel) AddAbilities(tx *gorm.DB) error {
 }
 
 func (channel *Channel) DeleteAbilities() error {
+	// UNIFYAPI-FORK: a deleted channel keeps no disabled-model records.
+	ClearChannelModelDisables(channel.Id)
 	return DB.Where("channel_id = ?", channel.Id).Delete(&Ability{}).Error
 }
 
@@ -298,9 +300,16 @@ func (channel *Channel) UpdateAbilities(tx *gorm.DB) error {
 	// UNIFYAPI-FORK: every pricing group routes through every channel; see
 	// unifyapi_pricing_group_channel_access.go.
 	groups_ := channel.routingGroups(routingPricingGroups())
-	// UNIFYAPI-FORK: a model automatic disabling took off this channel stays
-	// off when its abilities are rebuilt; see unifyapi_channel_model_disable.go.
-	autoDisabled := channel.AutoDisabledModels()
+	// UNIFYAPI-FORK: records of models the channel no longer lists are
+	// dropped; a model automatic disabling took off it stays off when its
+	// abilities are rebuilt. See unifyapi_channel_model_disable.go.
+	if err = dropRemovedModelDisables(tx, channel); err != nil {
+		if isNewTx {
+			tx.Rollback()
+		}
+		return err
+	}
+	autoDisabled := disabledModelSet(activeChannelModelDisables(tx, channel.Id)[channel.Id])
 	abilitySet := make(map[string]struct{})
 	abilities := make([]Ability, 0, len(models_))
 	for _, model := range models_ {
@@ -348,7 +357,7 @@ func UpdateAbilityStatus(channelId int, status bool) error {
 	// UNIFYAPI-FORK: enabling a channel does not re-enable the models
 	// automatic disabling took off it; see unifyapi_channel_model_disable.go.
 	if err == nil && status {
-		reapplyChannelModelDisablesWhere("id = ?", channelId)
+		reapplyChannelModelDisables([]int{channelId})
 	}
 	return err
 }
@@ -357,7 +366,10 @@ func UpdateAbilityStatusByTag(tag string, status bool) error {
 	err := DB.Model(&Ability{}).Where("tag = ?", tag).Select("enabled").Update("enabled", status).Error
 	// UNIFYAPI-FORK: as UpdateAbilityStatus.
 	if err == nil && status {
-		reapplyChannelModelDisablesWhere("tag = ?", tag)
+		var ids []int
+		if DB.Model(&Channel{}).Where("tag = ?", tag).Pluck("id", &ids).Error == nil {
+			reapplyChannelModelDisables(ids)
+		}
 	}
 	return err
 }

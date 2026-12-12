@@ -55,6 +55,10 @@ func InitOptionMap() {
 	common.OptionMap["TaskEnabled"] = strconv.FormatBool(common.TaskEnabled)
 	common.OptionMap["DataExportEnabled"] = strconv.FormatBool(common.DataExportEnabled)
 	common.OptionMap["ChannelDisableThreshold"] = strconv.FormatFloat(common.ChannelDisableThreshold, 'f', -1, 64)
+	// UNIFYAPI-FORK: model-level automatic disabling; see
+	// setting/operation_setting/unifyapi_channel_model_disable.go.
+	common.OptionMap["ChannelModelDisableMinutes"] = strconv.Itoa(operation_setting.ChannelModelDisableMinutes)
+	common.OptionMap["ChannelModelDisableEscalateMinutes"] = strconv.Itoa(operation_setting.ChannelModelDisableEscalateMinutes)
 	common.OptionMap["EmailDomainRestrictionEnabled"] = strconv.FormatBool(common.EmailDomainRestrictionEnabled)
 	common.OptionMap["EmailAliasRestrictionEnabled"] = strconv.FormatBool(common.EmailAliasRestrictionEnabled)
 	common.OptionMap["EmailDomainWhitelist"] = strings.Join(common.EmailDomainWhitelist, ",")
@@ -881,6 +885,12 @@ func updateOptionMapLocked(key string, value string) (err error) {
 	//	common.ChatLink2 = value
 	case "ChannelDisableThreshold":
 		common.ChannelDisableThreshold, _ = strconv.ParseFloat(value, 64)
+	// UNIFYAPI-FORK: as above; an unparsable or non-positive value falls back
+	// to the default where it is read.
+	case "ChannelModelDisableMinutes":
+		operation_setting.ChannelModelDisableMinutes, _ = strconv.Atoi(strings.TrimSpace(value))
+	case "ChannelModelDisableEscalateMinutes":
+		operation_setting.ChannelModelDisableEscalateMinutes, _ = strconv.Atoi(strings.TrimSpace(value))
 	case "QuotaPerUnit":
 		common.QuotaPerUnit, _ = strconv.ParseFloat(value, 64)
 	case "SensitiveWords":

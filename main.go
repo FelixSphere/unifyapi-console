@@ -121,6 +121,9 @@ func main() {
 	// UNIFYAPI-FORK: replay settlements the database refused after the
 	// response was served; see model/settlement_outbox.go.
 	model.StartSettlementOutboxWorker()
+	// UNIFYAPI-FORK: models disabled alone on a channel route again at their
+	// expiry; see model/unifyapi_channel_model_disable.go.
+	model.StartChannelModelDisableSweeper()
 	// UNIFYAPI-FORK: pull the load balancer's own logs into the platform log.
 	// No-op unless ALB_LOG_BUCKET is set; see service/alb_log_ingest.go.
 	service.StartALBLogIngest()
