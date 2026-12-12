@@ -136,8 +136,9 @@ type ChannelOtherSettings struct {
 	ModelRateLimits map[string]ChannelModelRateLimit `json:"model_rate_limits,omitempty"`
 }
 
-// ChannelModelRateLimit is one model's limit on a channel. Zero or absent
-// means that dimension is unlimited for the model.
+// ChannelModelRateLimit is one model's limit on a channel. A dimension that is
+// zero or absent takes the channel's RateLimitRPM/RateLimitTPM, counted in the
+// model's own window; it is unlimited only when the channel sets none either.
 type ChannelModelRateLimit struct {
 	RPM int64 `json:"rpm,omitempty"`
 	TPM int64 `json:"tpm,omitempty"`

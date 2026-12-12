@@ -89,6 +89,12 @@ func (channel *Channel) parsedModelRateLimits() *parsedChannelModelLimits {
 
 // ModelRateLimit returns the model's own limit on this channel, and false when
 // the model has none and the channel-wide limit applies.
+//
+// A dimension the entry leaves out (or sets to 0) takes the channel-wide value
+// for that dimension, counted in the model's own window. An entry that names
+// only a TPM must not lift the channel's RPM for that model: per-model entries
+// are how anti-distillation caps survive a channel merge. A dimension neither
+// the entry nor the channel sets stays unlimited.
 func (channel *Channel) ModelRateLimit(modelName string) (dto.ChannelModelRateLimit, bool) {
 	if modelName == "" {
 		return dto.ChannelModelRateLimit{}, false
@@ -98,7 +104,20 @@ func (channel *Channel) ModelRateLimit(modelName string) (dto.ChannelModelRateLi
 		return dto.ChannelModelRateLimit{}, false
 	}
 	limit, ok := parsed.limits[modelName]
-	return limit, ok
+	if !ok {
+		return dto.ChannelModelRateLimit{}, false
+	}
+	return channel.effectiveModelLimit(limit), true
+}
+
+func (channel *Channel) effectiveModelLimit(limit dto.ChannelModelRateLimit) dto.ChannelModelRateLimit {
+	if limit.RPM <= 0 {
+		limit.RPM = int64(channel.GetRateLimitRPM())
+	}
+	if limit.TPM <= 0 {
+		limit.TPM = int64(channel.GetRateLimitTPM())
+	}
+	return limit
 }
 
 // HasModelRateLimits reports whether any model on this channel has its own limit.
@@ -127,18 +146,6 @@ func channelModelWindowKey(kind string, channelId int, modelName string, now tim
 // alongside channelSaturated by RefreshChannelRateLimits.
 var channelModelSaturated atomic.Value // map[channelModelLimitKey]struct{}
 
-// ChannelModelIsRateLimited answers for one model from the snapshots: the
-// model's own window when it has one, the channel's otherwise.
-func ChannelModelIsRateLimited(channelId int, modelName string) bool {
-	ch := getChannelForLimit(channelId)
-	if _, ok := ch.ModelRateLimit(modelName); ok {
-		snapshot, _ := channelModelSaturated.Load().(map[channelModelLimitKey]struct{})
-		_, over := snapshot[channelModelLimitKey{channelId, modelName}]
-		return over
-	}
-	return ChannelIsRateLimited(channelId)
-}
-
 // modelLimitedChannels returns the channels with at least one model limit.
 func modelLimitedChannels() []*Channel {
 	channelSyncLock.RLock()
@@ -164,6 +171,7 @@ func queueChannelModelProbes(ctx context.Context, pipe redis.Pipeliner, channels
 	probes := make([]channelModelProbe, 0)
 	for _, ch := range channels {
 		for name, limit := range ch.parsedModelRateLimits().limits {
+			limit = ch.effectiveModelLimit(limit)
 			p := channelModelProbe{key: channelModelLimitKey{ch.Id, name}, limit: limit}
 			if limit.RPM > 0 {
 				p.rpmCmd = pipe.Get(ctx, channelModelWindowKey("rpm", ch.Id, name, now))

@@ -812,7 +812,11 @@ new paths on the same inputs.
   selection routes by, not the `model_mapping` target). A model with an entry
   is counted in its own window (`chLimitModel:<rpm|tpm>:<channel>:<model>:<minute>`)
   and limited by it alone; other models share `rate_limit_rpm`/`rate_limit_tpm`
-  and the channel's `chLimit:` keys as before. An entry with both numbers 0 is
+  and the channel's `chLimit:` keys as before. A dimension an entry leaves out
+  or sets to 0 inherits the channel's `rate_limit_rpm`/`rate_limit_tpm` for
+  that dimension, counted in the model's own window; it is unlimited only when
+  the channel sets none either (`{"tpm":500}` on a channel with RPM 30 means
+  30 RPM and 500 TPM for that model alone). An entry with both numbers 0 is
   ignored. `hard_rate_limit` applies to entries as well, even on a channel
   with no channel-wide limit. The per-user allowance (`user_rate_limit`) stays
   channel-wide. Code: `model/unifyapi_channel_model_rate_limit.go`.

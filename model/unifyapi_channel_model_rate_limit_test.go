@@ -173,12 +173,12 @@ func TestAModelWithItsOwnLimitIsCountedAndSaturatedOnItsOwn(t *testing.T) {
 	RecordChannelModelRequest(ctx, 520, "claude-a")
 	RecordChannelModelRequest(ctx, 520, "claude-b")
 	forceRefresh(ctx)
-	assert.False(t, ChannelModelIsRateLimited(520, "claude-a"))
+	assert.False(t, channelModelIsRateLimited(520, "claude-a"))
 
 	RecordChannelModelRequest(ctx, 520, "claude-a")
 	forceRefresh(ctx)
-	assert.True(t, ChannelModelIsRateLimited(520, "claude-a"), "2 of 2 for the model")
-	assert.False(t, ChannelModelIsRateLimited(520, "claude-b"), "the other model shares the channel's 100")
+	assert.True(t, channelModelIsRateLimited(520, "claude-a"), "2 of 2 for the model")
+	assert.False(t, channelModelIsRateLimited(520, "claude-b"), "the other model shares the channel's 100")
 	assert.False(t, ChannelIsRateLimited(520), "the channel-wide window saw one request")
 
 	now := time.Now()
@@ -199,11 +199,11 @@ func TestAModelTPMLimitSaturatesOnTokens(t *testing.T) {
 
 	RecordChannelModelTokens(ctx, 521, "glm-5", 400)
 	forceRefresh(ctx)
-	require.False(t, ChannelModelIsRateLimited(521, "glm-5"))
+	require.False(t, channelModelIsRateLimited(521, "glm-5"))
 	RecordChannelModelTokens(ctx, 521, "glm-5", 700)
 	forceRefresh(ctx)
-	assert.True(t, ChannelModelIsRateLimited(521, "glm-5"))
-	assert.False(t, ChannelModelIsRateLimited(521, "glm-4"), "a channel without a channel-wide limit stays unlimited for other models")
+	assert.True(t, channelModelIsRateLimited(521, "glm-5"))
+	assert.False(t, channelModelIsRateLimited(521, "glm-4"), "a channel without a channel-wide limit stays unlimited for other models")
 }
 
 func TestSelectionSkipsAChannelWhoseModelIsSaturated(t *testing.T) {
@@ -300,4 +300,59 @@ func TestFinishedRequestsAreCountedUnderTheRequestedModel(t *testing.T) {
 	common.SetContextKey(c, constant.ContextKeyOriginalModel, "asked")
 	assert.Equal(t, "asked", channelLimitModelName(c, "logged"))
 	assert.Equal(t, "logged", channelLimitModelName(nil, "logged"))
+}
+
+// channelModelIsRateLimited answers for one model from the snapshots: the
+// model's own window when it has one, the channel's otherwise.
+func channelModelIsRateLimited(channelId int, modelName string) bool {
+	ch := getChannelForLimit(channelId)
+	if _, ok := ch.ModelRateLimit(modelName); ok {
+		snapshot, _ := channelModelSaturated.Load().(map[channelModelLimitKey]struct{})
+		_, over := snapshot[channelModelLimitKey{channelId, modelName}]
+		return over
+	}
+	return ChannelIsRateLimited(channelId)
+}
+
+// An entry that names one dimension inherits the channel's value for the
+// other, counted in the model's own window. A merged channel's anti-
+// distillation RPM must not disappear because an entry only set TPM.
+func TestAMissingDimensionInheritsTheChannelValue(t *testing.T) {
+	ch := &Channel{Id: 560, RateLimitRPM: intPtr(30), RateLimitTPM: intPtr(9000),
+		OtherSettings: `{"model_rate_limits":{"tpm-only":{"tpm":500},"rpm-only":{"rpm":5},"zero-rpm":{"rpm":0,"tpm":700}}}`}
+	limit, ok := ch.ModelRateLimit("tpm-only")
+	require.True(t, ok)
+	assert.Equal(t, int64(30), limit.RPM, "RPM inherited from the channel")
+	assert.Equal(t, int64(500), limit.TPM)
+	limit, _ = ch.ModelRateLimit("rpm-only")
+	assert.Equal(t, int64(5), limit.RPM)
+	assert.Equal(t, int64(9000), limit.TPM, "TPM inherited from the channel")
+	limit, _ = ch.ModelRateLimit("zero-rpm")
+	assert.Equal(t, int64(30), limit.RPM, "0 is the same as absent")
+
+	bare := &Channel{Id: 561, OtherSettings: `{"model_rate_limits":{"tpm-only":{"tpm":500}}}`}
+	limit, _ = bare.ModelRateLimit("tpm-only")
+	assert.Equal(t, int64(0), limit.RPM, "neither the entry nor the channel sets RPM: unlimited")
+}
+
+func TestAnInheritedRPMIsEnforcedInTheModelWindow(t *testing.T) {
+	srv := useChannelLimitRedis(t)
+	resetHardLimitState(t)
+	resetModelLimitState(t)
+	ctx := context.Background()
+	soft := &Channel{Id: 562, RateLimitRPM: intPtr(2), OtherSettings: `{"model_rate_limits":{"m":{"tpm":100000}}}`}
+	hard := &Channel{Id: 563, RateLimitRPM: intPtr(2), OtherSettings: `{"hard_rate_limit":true,"model_rate_limits":{"m":{"tpm":100000}}}`}
+	withCachedChannels(t, soft, hard)
+
+	RecordChannelModelRequest(ctx, 562, "m")
+	RecordChannelModelRequest(ctx, 562, "m")
+	forceRefresh(ctx)
+	assert.True(t, channelModelIsRateLimited(562, "m"), "2 of the inherited 2")
+	got, _ := srv.Get(channelWindowKey("rpm", 562, time.Now()))
+	assert.Equal(t, "", got, "counted in the model window, not the channel's")
+
+	assert.True(t, AdmitChannelModelRequest(ctx, hard, "m"))
+	assert.True(t, AdmitChannelModelRequest(ctx, hard, "m"))
+	assert.False(t, AdmitChannelModelRequest(ctx, hard, "m"), "the third request is over the inherited cap")
+	assert.True(t, AdmitChannelModelRequest(ctx, hard, "other"), "other models still share the channel window")
 }
