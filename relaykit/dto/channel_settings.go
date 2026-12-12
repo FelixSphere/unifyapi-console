@@ -126,6 +126,21 @@ type ChannelOtherSettings struct {
 	// failures are not counted and it is never left out of selection for
 	// them. Anything else, or absent, is the global setting.
 	Breaker string `json:"breaker,omitempty"`
+	// UNIFYAPI-FORK: ModelRateLimits gives a model its own RPM/TPM on this
+	// channel, keyed by the model name the client asks for (the name abilities
+	// and selection route by, not the mapped upstream name). A model with an
+	// entry is counted and limited by its own window only; every other model
+	// shares the channel's RateLimitRPM/RateLimitTPM as before. An entry whose
+	// limits are all zero is ignored. HardRateLimit applies to entries too.
+	// See model/unifyapi_channel_model_rate_limit.go.
+	ModelRateLimits map[string]ChannelModelRateLimit `json:"model_rate_limits,omitempty"`
+}
+
+// ChannelModelRateLimit is one model's limit on a channel. Zero or absent
+// means that dimension is unlimited for the model.
+type ChannelModelRateLimit struct {
+	RPM int64 `json:"rpm,omitempty"`
+	TPM int64 `json:"tpm,omitempty"`
 }
 
 // ChannelUserRateLimit is a per-user allowance on a channel. Zero or absent

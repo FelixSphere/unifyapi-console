@@ -101,14 +101,16 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 			continue
 		}
 		breakerBusy = false
-		switch AdmitSelectedChannel(param.Ctx, channel) {
+		// UNIFYAPI-FORK: per model where the channel limits the model on its
+		// own; see model/unifyapi_channel_model_rate_limit.go.
+		switch AdmitSelectedChannelForModel(param.Ctx, channel, param.ModelName) {
 		case ChannelAdmitted:
-			if !channel.HardRateLimit() {
+			if !channel.HardRateLimitFor(param.ModelName) {
 				// UNIFYAPI-BRAND: count the request against the chosen
 				// channel's RPM window. Only on the success path -- a channel
 				// we did not end up using should not be charged for a request
 				// it never received.
-				model.RecordChannelRequest(param.Ctx, channel.Id)
+				model.RecordChannelModelRequest(param.Ctx, channel.Id, param.ModelName)
 			}
 			return channel, selectGroup, nil
 		case ChannelUserLimited:

@@ -57,7 +57,8 @@ func PickFailoverChannel(group string, modelName string, requestPath string, tri
 	if len(tier) == 0 {
 		return nil
 	}
-	if available := dropRateLimitedChannels(tier); len(available) > 0 {
+	// UNIFYAPI-FORK: per model, see unifyapi_channel_model_rate_limit.go.
+	if available := dropRateLimitedChannelsForModel(tier, modelName); len(available) > 0 {
 		tier = available
 	}
 

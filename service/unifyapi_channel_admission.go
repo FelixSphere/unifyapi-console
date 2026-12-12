@@ -41,6 +41,14 @@ const (
 // own limit use up a hard-limited channel's slots, which are never given
 // back, with requests that are not served.
 func AdmitSelectedChannel(c *gin.Context, channel *model.Channel) ChannelAdmission {
+	return AdmitSelectedChannelForModel(c, channel, "")
+}
+
+// AdmitSelectedChannelForModel is AdmitSelectedChannel for a request for
+// modelName, so a model the channel limits on its own is counted in its own
+// window (model/unifyapi_channel_model_rate_limit.go). An empty name, or a
+// model without its own limit, is admitted exactly as before.
+func AdmitSelectedChannelForModel(c *gin.Context, channel *model.Channel, modelName string) ChannelAdmission {
 	userId := c.GetInt("id")
 	if refusal := model.AdmitChannelUserRequest(c, userId, channel); refusal != nil {
 		limited := UserLimitedChannels(c)
@@ -56,7 +64,7 @@ func AdmitSelectedChannel(c *gin.Context, channel *model.Channel) ChannelAdmissi
 		}
 		return ChannelUserLimited
 	}
-	if !model.AdmitChannelRequest(c, channel) {
+	if !model.AdmitChannelModelRequest(c, channel, modelName) {
 		model.ReleaseChannelUserRequest(c, userId, channel)
 		return ChannelHardLimited
 	}

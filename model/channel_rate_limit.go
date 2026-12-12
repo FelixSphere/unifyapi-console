@@ -118,8 +118,12 @@ func RefreshChannelRateLimits(ctx context.Context) {
 	}
 
 	limited := limitedChannels()
-	if len(limited) == 0 {
+	// UNIFYAPI-FORK: and the per-model windows, see
+	// unifyapi_channel_model_rate_limit.go.
+	modelLimited := modelLimitedChannels()
+	if len(limited) == 0 && len(modelLimited) == 0 {
 		channelSaturated.Store(map[int]struct{}{})
+		channelModelSaturated.Store(map[channelModelLimitKey]struct{}{})
 		channelRefreshedAt.Store(time.Now().UnixNano())
 		return
 	}
@@ -141,6 +145,7 @@ func RefreshChannelRateLimits(ctx context.Context) {
 		}
 		probes = append(probes, p)
 	}
+	modelProbes := queueChannelModelProbes(ctx, pipe, modelLimited, now)
 	// Errors here are per-key (redis.Nil for an untouched window), so the
 	// pipeline's aggregate error is deliberately ignored.
 	_, _ = pipe.Exec(ctx)
@@ -156,6 +161,7 @@ func RefreshChannelRateLimits(ctx context.Context) {
 		}
 	}
 	channelSaturated.Store(next)
+	storeChannelModelSaturation(modelProbes)
 	channelRefreshedAt.Store(time.Now().UnixNano())
 }
 
