@@ -66,5 +66,10 @@ func slaForAttemptRow(c *gin.Context, err *types.NewAPIError) any {
 	if finalErrorIsMaskedSupplierStatus(c, true) {
 		status = maskedUpstreamCredentialError().StatusCode
 	}
+	// The caller has gone: the error is written to a closed connection.
+	// Record renders sla.status as 499 (common.SLAStatusClientClosed).
+	if clientGone(c) {
+		outcome.NoteCallerGone()
+	}
 	return outcome.Record(true, status, false, refusedBy)
 }
