@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { getGroups as getUserGroups } from '@/features/users/api'
 import { api, type ApiRequestConfig } from '@/lib/api'
 
+import type { ChannelMarginMap } from './lib/channel-margin'
 import type {
   AddChannelRequest,
   BatchDeleteParams,
@@ -108,6 +109,17 @@ export async function getChannel(id: number): Promise<GetChannelResponse> {
 /**
  * Get channel operations summary for administrators
  */
+// UNIFYAPI-FORK: cost, sell price and margin per channel. Root only; see
+// lib/channel-margin.ts.
+export async function getChannelMargins(
+  ids: number[]
+): Promise<{ success: boolean; message?: string; data?: ChannelMarginMap }> {
+  const res = await api.get('/api/channel/margins', {
+    params: { ids: ids.join(',') },
+  })
+  return res.data
+}
+
 export async function getChannelOps(): Promise<ChannelOpsResponse> {
   const res = await api.get('/api/channel/ops', channelActionConfig())
   return res.data

@@ -298,6 +298,9 @@ export interface GetChannelsParams {
   tag_mode?: boolean
   sort_by?: ChannelSortBy
   sort_order?: ChannelSortOrder
+  // UNIFYAPI-FORK: 'problem' lists only channels with a loss or zero margin
+  // (root only; ignored for anyone else).
+  margin?: 'problem'
 }
 
 export interface SearchChannelsParams {

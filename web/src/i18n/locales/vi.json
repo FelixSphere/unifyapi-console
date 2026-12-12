@@ -5580,6 +5580,21 @@
     "Model disable duration (minutes)": "Thời gian tắt mô hình (phút)",
     "On a channel serving several models, a model-level error disables only that model for this long; then it routes again": "Trên kênh phục vụ nhiều mô hình, lỗi ở cấp mô hình chỉ tắt mô hình đó trong khoảng thời gian này; sau đó mô hình được định tuyến lại",
     "Model disable escalation window (minutes)": "Khoảng thời gian nâng cấp tắt mô hình (phút)",
-    "If a second model on the same channel is disabled within this window, the whole channel is disabled instead": "Nếu một mô hình thứ hai trên cùng kênh bị tắt trong khoảng thời gian này, toàn bộ kênh sẽ bị tắt thay vào đó"
+    "If a second model on the same channel is disabled within this window, the whole channel is disabled instead": "Nếu một mô hình thứ hai trên cùng kênh bị tắt trong khoảng thời gian này, toàn bộ kênh sẽ bị tắt thay vào đó",
+    "{{ratio}} (list price)": "{{ratio}} (giá niêm yết)",
+    "{{ratio}} (above list)": "{{ratio}} (cao hơn giá niêm yết)",
+    "{{ratio}} ({{off}} off)": "{{ratio}} (giảm {{off}})",
+    "Supplier cost": "Giá nhập",
+    "Sell price": "Giá bán",
+    "Not registered": "Chưa đăng ký",
+    "Negotiated price for this group and model": "Giá thỏa thuận cho nhóm và mô hình này",
+    "Supplier cost, sell price and margin per model and group": "Giá nhập, giá bán và biên lợi nhuận theo mô hình và nhóm",
+    "Fractions of the official list price. * is a negotiated price. Disabled models are left out of the summary.": "Tỷ lệ so với giá niêm yết chính thức. * là giá thỏa thuận. Mô hình bị tắt không được tính vào tóm tắt.",
+    "{{count}} at a loss": "{{count}} lỗ",
+    "{{count}} at zero margin": "{{count}} không lãi",
+    "{{count}} not registered": "{{count}} chưa đăng ký",
+    "{{margin}} ({{percent}})": "{{margin}} ({{percent}})",
+    "{{count}} of {{total}}": "{{count}}/{{total}}",
+    "Losses / zero margin only": "Chỉ lỗ / không lãi"
   }
 }

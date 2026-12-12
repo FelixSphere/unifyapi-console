@@ -53,7 +53,9 @@ import {
   getCurrencyLabel,
 } from '@/lib/currency'
 import { formatTimestampToDate } from '@/lib/format'
+import { ROLE } from '@/lib/roles'
 import { truncateText } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { getCodexUsage } from '../api'
 import { CHANNEL_STATUS_CONFIG, MODEL_FETCHABLE_TYPES } from '../constants'
@@ -82,6 +84,11 @@ import {
 import { parseUpstreamUpdateMeta } from '../lib/upstream-update-utils'
 import type { Channel } from '../types'
 import { AutoDisabledModelsBadge } from './auto-disabled-models'
+import {
+  ChannelCostCell,
+  ChannelMarginCell,
+  ChannelSellCell,
+} from './channel-margin-cells'
 import { ChannelRowActionsLayoutContext } from './channel-row-actions-context'
 import { useChannels } from './channels-provider'
 import { DataTableRowActions } from './data-table-row-actions'
@@ -557,6 +564,11 @@ export function useChannelsColumns(
   const { sensitiveVisible } = useChannels()
   const pricingGroups = usePricingGroups()
   const enableSelection = options.enableSelection ?? true
+  // UNIFYAPI-FORK: upstream cost is internal; only root sees the margin
+  // columns (the endpoint behind them is RootAuth as well).
+  const isRoot = useAuthStore(
+    (state) => state.auth.user?.role === ROLE.SUPER_ADMIN
+  )
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   // The column definitions only depend on the translation function, the active
   // locale, and sensitive-data visibility. Memoizing keeps the array (and every
@@ -866,6 +878,42 @@ export function useChannelsColumns(
         size: 220,
         enableSorting: false,
       },
+
+      // UNIFYAPI-FORK: cost, sell price and margin, root only.
+      ...(isRoot
+        ? ([
+            {
+              id: 'margin_cost',
+              header: t('Supplier cost'),
+              cell: ({ row }) =>
+                isTagAggregateRow(row.original) ? null : (
+                  <ChannelCostCell channel={row.original} />
+                ),
+              enableSorting: false,
+              size: 150,
+            },
+            {
+              id: 'margin_sell',
+              header: t('Sell price'),
+              cell: ({ row }) =>
+                isTagAggregateRow(row.original) ? null : (
+                  <ChannelSellCell channel={row.original} />
+                ),
+              enableSorting: false,
+              size: 150,
+            },
+            {
+              id: 'margin',
+              header: t('Margin'),
+              cell: ({ row }) =>
+                isTagAggregateRow(row.original) ? null : (
+                  <ChannelMarginCell channel={row.original} />
+                ),
+              enableSorting: false,
+              size: 150,
+            },
+          ] satisfies ColumnDef<Channel>[])
+        : []),
 
       // Status column
       {
@@ -1228,6 +1276,6 @@ export function useChannelsColumns(
         meta: { pinned: 'right' as const },
       },
     ],
-    [enableSelection, t, locale, sensitiveVisible, pricingGroups]
+    [enableSelection, t, locale, sensitiveVisible, pricingGroups, isRoot]
   )
 }

@@ -5580,6 +5580,21 @@
     "Model disable duration (minutes)": "Durée de désactivation d'un modèle (minutes)",
     "On a channel serving several models, a model-level error disables only that model for this long; then it routes again": "Sur un canal qui sert plusieurs modèles, une erreur propre au modèle ne désactive que ce modèle pendant cette durée, puis il est de nouveau routé",
     "Model disable escalation window (minutes)": "Fenêtre d'escalade de désactivation des modèles (minutes)",
-    "If a second model on the same channel is disabled within this window, the whole channel is disabled instead": "Si un deuxième modèle du même canal est désactivé dans cette fenêtre, c'est le canal entier qui est désactivé"
+    "If a second model on the same channel is disabled within this window, the whole channel is disabled instead": "Si un deuxième modèle du même canal est désactivé dans cette fenêtre, c'est le canal entier qui est désactivé",
+    "{{ratio}} (list price)": "{{ratio}} (prix catalogue)",
+    "{{ratio}} (above list)": "{{ratio}} (au-dessus du catalogue)",
+    "{{ratio}} ({{off}} off)": "{{ratio}} (−{{off}})",
+    "Supplier cost": "Coût fournisseur",
+    "Sell price": "Prix de vente",
+    "Not registered": "Non enregistré",
+    "Negotiated price for this group and model": "Prix négocié pour ce groupe et ce modèle",
+    "Supplier cost, sell price and margin per model and group": "Coût fournisseur, prix de vente et marge par modèle et groupe",
+    "Fractions of the official list price. * is a negotiated price. Disabled models are left out of the summary.": "Fractions du prix catalogue officiel. * indique un prix négocié. Les modèles désactivés sont exclus du résumé.",
+    "{{count}} at a loss": "{{count}} à perte",
+    "{{count}} at zero margin": "{{count}} sans marge",
+    "{{count}} not registered": "{{count}} non enregistré(s)",
+    "{{margin}} ({{percent}})": "{{margin}} ({{percent}})",
+    "{{count}} of {{total}}": "{{count}} sur {{total}}",
+    "Losses / zero margin only": "Pertes / marge nulle uniquement"
   }
 }

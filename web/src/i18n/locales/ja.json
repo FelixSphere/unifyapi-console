@@ -5580,6 +5580,21 @@
     "Model disable duration (minutes)": "モデル無効化の期間（分）",
     "On a channel serving several models, a model-level error disables only that model for this long; then it routes again": "複数のモデルを提供するチャネルでは、モデル単位のエラーはそのモデルだけをこの期間無効にし、その後ルーティングを再開します",
     "Model disable escalation window (minutes)": "モデル無効化のエスカレーション期間（分）",
-    "If a second model on the same channel is disabled within this window, the whole channel is disabled instead": "この期間内に同じチャネルで2つ目のモデルが無効になった場合、代わりにチャネル全体を無効にします"
+    "If a second model on the same channel is disabled within this window, the whole channel is disabled instead": "この期間内に同じチャネルで2つ目のモデルが無効になった場合、代わりにチャネル全体を無効にします",
+    "{{ratio}} (list price)": "{{ratio}}（定価）",
+    "{{ratio}} (above list)": "{{ratio}}（定価超）",
+    "{{ratio}} ({{off}} off)": "{{ratio}}（{{off}} 引き）",
+    "Supplier cost": "仕入価格",
+    "Sell price": "販売価格",
+    "Not registered": "未登録",
+    "Negotiated price for this group and model": "このグループとモデルの契約価格",
+    "Supplier cost, sell price and margin per model and group": "モデル・グループ別の仕入価格、販売価格、粗利",
+    "Fractions of the official list price. * is a negotiated price. Disabled models are left out of the summary.": "公式定価に対する倍率です。* は契約価格。無効化されたモデルは集計に含みません。",
+    "{{count}} at a loss": "{{count}} 件赤字",
+    "{{count}} at zero margin": "{{count}} 件利益ゼロ",
+    "{{count}} not registered": "{{count}} 件未登録",
+    "{{margin}} ({{percent}})": "{{margin}}（{{percent}}）",
+    "{{count}} of {{total}}": "{{count}}/{{total}}",
+    "Losses / zero margin only": "赤字/利益ゼロのみ"
   }
 }

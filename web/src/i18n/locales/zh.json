@@ -5654,6 +5654,21 @@
     "Model disable duration (minutes)": "模型禁用时长（分钟）",
     "On a channel serving several models, a model-level error disables only that model for this long; then it routes again": "在服务多个模型的渠道上，模型级错误只会禁用该模型这么长时间，之后恢复路由",
     "Model disable escalation window (minutes)": "模型禁用升级窗口（分钟）",
-    "If a second model on the same channel is disabled within this window, the whole channel is disabled instead": "如果同一渠道在此窗口内有第二个模型被禁用，则改为禁用整个渠道"
+    "If a second model on the same channel is disabled within this window, the whole channel is disabled instead": "如果同一渠道在此窗口内有第二个模型被禁用，则改为禁用整个渠道",
+    "{{ratio}} (list price)": "{{ratio}}（原价）",
+    "{{ratio}} (above list)": "{{ratio}}（高于原价）",
+    "{{ratio}} ({{off}} off)": "{{ratio}}（{{zhe}} 折）",
+    "Supplier cost": "进货价",
+    "Sell price": "售价",
+    "Not registered": "未登记",
+    "Negotiated price for this group and model": "该分组与模型的协议价",
+    "Supplier cost, sell price and margin per model and group": "按模型与分组的进货价、售价与毛利",
+    "Fractions of the official list price. * is a negotiated price. Disabled models are left out of the summary.": "均为官方原价的倍数。* 为协议价。已禁用的模型不计入汇总。",
+    "{{count}} at a loss": "{{count}} 项亏损",
+    "{{count}} at zero margin": "{{count}} 项零利润",
+    "{{count}} not registered": "{{count}} 项未登记",
+    "{{margin}} ({{percent}})": "{{margin}}（{{percent}}）",
+    "{{count}} of {{total}}": "{{count}}/{{total}}",
+    "Losses / zero margin only": "只看亏损/零利润"
   }
 }

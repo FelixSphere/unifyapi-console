@@ -90,6 +90,10 @@ function ChannelCardComponent({
   const balanceCell = renderCell('balance')
   const responseCell = renderCell('response_time')
   const testCell = renderCell('test_time')
+  // UNIFYAPI-FORK: present only for root (see channels-columns.tsx).
+  const costCell = renderCell('margin_cost')
+  const sellCell = renderCell('margin_sell')
+  const marginCell = renderCell('margin')
 
   const labelClass = 'text-muted-foreground text-[11px] font-medium select-none'
 
@@ -168,6 +172,17 @@ function ChannelCardComponent({
             </div>
           </div>
         </div>
+
+        {!isTagRow && costCell && (
+          <div className='grid grid-cols-3 gap-x-3 gap-y-0.5'>
+            <span className={labelClass}>{t('Supplier cost')}</span>
+            <span className={labelClass}>{t('Sell price')}</span>
+            <span className={labelClass}>{t('Margin')}</span>
+            <div className='min-w-0 overflow-hidden text-sm'>{costCell}</div>
+            <div className='min-w-0 overflow-hidden text-sm'>{sellCell}</div>
+            <div className='min-w-0 overflow-hidden text-sm'>{marginCell}</div>
+          </div>
+        )}
 
         {/* Last row: groups span the full width, showing every group (no label) */}
         <div className='min-w-0'>
