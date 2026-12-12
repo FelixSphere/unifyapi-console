@@ -62,7 +62,8 @@ import {
   formatRelativeTime,
   formatResponseTime,
   getBalanceVariant,
-  getChannelTypeIcon,
+  getChannelDisplayIcon,
+  MIXED_MODEL_VENDOR,
   getChannelTypeLabel,
   getResponseTimeConfig,
   isMultiKeyChannel,
@@ -746,8 +747,10 @@ export function useChannelsColumns(
           const type = row.getValue('type') as number
           const typeNameKey = getChannelTypeLabel(type)
           const typeName = t(typeNameKey)
-          const iconName = getChannelTypeIcon(type)
           const channel = row.original as Channel
+          // UNIFYAPI-FORK: the models' vendor, not the API type, when known.
+          const iconName = getChannelDisplayIcon(channel)
+          const mixedVendors = channel.model_vendor === MIXED_MODEL_VENDOR
           const isMultiKey = isMultiKeyChannel(channel)
           const multiKeyMode = channel.channel_info?.multi_key_mode ?? 'random'
           const MultiKeyModeIcon =
@@ -799,7 +802,11 @@ export function useChannelsColumns(
                       className='max-w-full min-w-0 overflow-hidden'
                     />
                   </TooltipTrigger>
-                  <TooltipContent side='top'>{typeName}</TooltipContent>
+                  <TooltipContent side='top'>
+                    {mixedVendors
+                      ? `${typeName} · ${t('Models from several vendors')}`
+                      : typeName}
+                  </TooltipContent>
                 </Tooltip>
               </TooltipProvider>
               {isIonet && (

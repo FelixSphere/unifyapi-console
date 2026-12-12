@@ -84,7 +84,7 @@ func Distribute() func(c *gin.Context) {
 				if modelRequest != nil {
 					pinnedModel = modelRequest.Model
 				}
-				switch service.AdmitSelectedChannel(c, channel) {
+				switch service.AdmitSelectedChannelForModel(c, channel, pinnedModel) {
 				case service.ChannelHardLimited:
 					abortChannelHardRateLimited(c, pinnedModel)
 					return
@@ -181,7 +181,7 @@ func Distribute() func(c *gin.Context) {
 					affinityBreakerOpen := preferredUsable && !service.AdmitPreferredChannelBreaker(c, preferred.Id)
 					affinityHardLimited := preferredUsable && !affinityBreakerOpen &&
 						affinityServesRequest(c, routing, usingGroup, modelRequest.Model, preferred.Id) &&
-						service.AdmitSelectedChannel(c, preferred) != service.ChannelAdmitted
+						service.AdmitSelectedChannelForModel(c, preferred, modelRequest.Model) != service.ChannelAdmitted
 					if preferredUsable && !affinityHardLimited && !affinityBreakerOpen {
 						if routing == "auto" {
 							userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)

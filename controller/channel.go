@@ -172,6 +172,8 @@ func GetAllChannels(c *gin.Context) {
 
 	for _, datum := range channelData {
 		clearChannelInfo(datum)
+		// UNIFYAPI-FORK: for the vendor icon on the admin channel list.
+		datum.ModelVendor = service.ChannelModelVendor(datum.Models)
 	}
 
 	countQuery := buildChannelListQuery(groupFilter, statusFilter, -1)
@@ -385,6 +387,8 @@ func SearchChannels(c *gin.Context) {
 
 	for _, datum := range pagedData {
 		clearChannelInfo(datum)
+		// UNIFYAPI-FORK: for the vendor icon on the admin channel list.
+		datum.ModelVendor = service.ChannelModelVendor(datum.Models)
 	}
 
 	c.JSON(http.StatusOK, gin.H{

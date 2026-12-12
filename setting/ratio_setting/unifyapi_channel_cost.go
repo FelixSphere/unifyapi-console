@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/QuantumNous/new-api/types"
 )
@@ -41,6 +42,62 @@ func GetChannelCostRatio(channelID int) float64 {
 		return ratio
 	}
 	return 1
+}
+
+// UNIFYAPI-FORK: a channel that serves several models of one vendor can pay a
+// different rate per model, so a key "<channelId>:<model>" takes precedence
+// over "<channelId>" for that model. The model is the name the request was
+// logged under (the name the client asked for). Reconcile, statements and
+// alerts resolve through GetChannelModelCostRatio, so they cannot disagree.
+// The credit-pool drawdown deliberately does not: a supplier credit lot's
+// rate is written under the channel key (model/credit_lot.go) and must not be
+// overridden by a model key.
+
+// ChannelModelCostRatioKey is the option key for one model on one channel.
+func ChannelModelCostRatioKey(channelID int, model string) string {
+	return strconv.Itoa(channelID) + ":" + model
+}
+
+// GetChannelModelCostRatio returns the cost multiplier for one model on a
+// channel: its own entry when there is one, the channel's otherwise.
+//
+// The model is the logged name. relay/gemini_handler.go logs a request as
+// "<model>-nothinking" when that variant is priced, so a miss on that name is
+// retried without the suffix: the key an operator writes is the name the
+// client asked for and the channel lists.
+func GetChannelModelCostRatio(channelID int, model string) float64 {
+	for _, name := range []string{model, strings.TrimSuffix(model, geminiNoThinkingSuffix)} {
+		if name == "" {
+			continue
+		}
+		if ratio, ok := channelCostRatioMap.Get(ChannelModelCostRatioKey(channelID, name)); ok && ratio > 0 {
+			return ratio
+		}
+	}
+	return GetChannelCostRatio(channelID)
+}
+
+const geminiNoThinkingSuffix = "-nothinking"
+
+// GetChannelModelCostRatios returns the per-model entries of one channel,
+// keyed by model, or nil when it has none.
+func GetChannelModelCostRatios(channelID int) map[string]float64 {
+	prefix := strconv.Itoa(channelID) + ":"
+	var out map[string]float64
+	for key, ratio := range channelCostRatioMap.ReadAll() {
+		if model, ok := strings.CutPrefix(key, prefix); ok && model != "" {
+			if out == nil {
+				out = map[string]float64{}
+			}
+			out[model] = ratio
+		}
+	}
+	return out
+}
+
+// IsChannelModelCostRatioKey reports whether an option key is a per-model one.
+func IsChannelModelCostRatioKey(key string) bool {
+	return strings.Contains(key, ":")
 }
 
 // GetChannelCostRatioCopy returns the configured cost multipliers.
@@ -67,9 +124,10 @@ func ValidateChannelCostRatios(ratios map[string]float64) []error {
 
 	var problems []error
 	for _, key := range keys {
-		if _, err := strconv.Atoi(key); err != nil {
+		idPart, modelPart, perModel := strings.Cut(key, ":")
+		if _, err := strconv.Atoi(idPart); err != nil || (perModel && strings.TrimSpace(modelPart) == "") {
 			problems = append(problems, fmt.Errorf(
-				"%q: channel cost is keyed by numeric channel id, not by name", key))
+				"%q: channel cost is keyed by numeric channel id, or \"<id>:<model>\" for one model, not by name", key))
 			continue
 		}
 		ratio := ratios[key]
@@ -196,5 +254,5 @@ func UpstreamCostUSD(model string, channelID int, usage TokenUsage) (float64, bo
 	if !ok {
 		return 0, false
 	}
-	return cost * GetChannelCostRatio(channelID), true
+	return cost * GetChannelModelCostRatio(channelID, model), true
 }

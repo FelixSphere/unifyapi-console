@@ -244,7 +244,8 @@ func BuildStatements(rows []model.UsageRow, kind StatementKind, periodStart, per
 				line.ChannelID = row.ChannelID
 				line.ChannelName = row.ChannelName
 				line.ChannelBaseURL = model.NormalizeChannelBaseURL(row.ChannelBaseURL)
-				line.CostRatio = ratio_setting.GetChannelCostRatio(row.ChannelID)
+				// UNIFYAPI-FORK: per model where the channel has a model entry.
+				line.CostRatio = ratio_setting.GetChannelModelCostRatio(row.ChannelID, row.Model)
 			}
 			entry.byModel[lineKey] = line
 		}
