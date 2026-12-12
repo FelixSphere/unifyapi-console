@@ -30,6 +30,8 @@ func RegisterScheduledSystemTasks() {
 	service.RegisterSystemTaskHandler(pricingChangeNotifyHandler{})
 	// UNIFYAPI-FORK: log retention, see unifyapi_log_retention_task.go
 	service.RegisterSystemTaskHandler(logRetentionHandler{})
+	// UNIFYAPI-FORK: daily contract SLA check, see unifyapi_sla_contract.go
+	service.RegisterSystemTaskHandler(slaContractMonitorHandler{})
 }
 
 // channelTestHandler runs the scheduled "test all channels" job. Enablement and

@@ -34,6 +34,10 @@ const (
 	// UNIFYAPI-FORK: deletes logs rows past LogRetentionDays, see
 	// controller/unifyapi_log_retention_task.go
 	SystemTaskTypeLogRetention = "log_retention"
+
+	// UNIFYAPI-FORK: the daily contract SLA check, see
+	// controller/unifyapi_sla_contract.go
+	SystemTaskTypeSLAContractMonitor = "sla_contract_monitor"
 )
 
 var ErrSystemTaskLockLost = errors.New("system task lock lost")

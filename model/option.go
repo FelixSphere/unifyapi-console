@@ -315,6 +315,11 @@ func validateOptionValueWithDB(db *gorm.DB, key string, value string) error {
 		_, err := ParseUpstreamHealthAlertRules(value)
 		return err
 	}
+	// UNIFYAPI-FORK: the contract SLA's operator-kept exclusions and
+	// calendar. See unifyapi_sla_contract_exclusions.go.
+	if handled, err := ValidateSLAContractOption(key, value); handled {
+		return err
+	}
 	// UNIFYAPI-FORK: 0 or at least 30 days.
 	if key == common.LogRetentionDaysOptionKey {
 		_, err := common.ParseLogRetentionDays(value)

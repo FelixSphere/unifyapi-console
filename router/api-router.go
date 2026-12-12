@@ -249,6 +249,8 @@ func SetApiRouter(router *gin.Engine) {
 			upstreamHealthRoute.GET("/series", controller.GetUpstreamHealthSeries)
 			upstreamHealthRoute.GET("/alerts", controller.GetUpstreamHealthAlerts)
 		}
+		// UNIFYAPI-FORK: the contract SLA. See router/unifyapi_sla_contract.go.
+		registerSLAContractRoutes(apiRouter)
 		optionRoute := apiRouter.Group("/option")
 		optionRoute.Use(middleware.RootAuth())
 		{

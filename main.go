@@ -152,6 +152,13 @@ func main() {
 	} else {
 		service.StartUpstreamHealthAggregator()
 	}
+	// UNIFYAPI-FORK: the contract SLA rollup; folds new log rows once a
+	// minute, master node only. See model/unifyapi_sla_contract.go.
+	if err := model.MigrateSLAContract(); err != nil {
+		common.SysError("sla contract: migrate failed: " + err.Error())
+	} else {
+		service.StartSLAContractAggregator()
+	}
 	service.SweepInterruptedAdminEmail()
 	// UNIFYAPI-FORK: weekly customer email; off unless UNIFYAPI_RETENTION_EMAIL=on.
 	service.StartRetentionEmailWorker()
