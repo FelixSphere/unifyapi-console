@@ -95,7 +95,8 @@ func buildChannelListQuery(group string, statusFilter int, typeFilter int) *gorm
 func GetChannelOps(c *gin.Context) {
 	data := gin.H{"retry_times": common.RetryTimes}
 	if c.GetInt("role") == common.RoleRootUser {
-		if accountsURL := sub2apiAccountsURL(); accountsURL != "" {
+		// UNIFYAPI-FORK: only while an enabled channel uses Sub2API.
+		if accountsURL := sub2apiAccountsURL(); accountsURL != "" && sub2apiInUse(accountsURL) {
 			data["sub2api_accounts_url"] = accountsURL
 		}
 	}
