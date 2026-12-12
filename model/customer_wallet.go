@@ -194,6 +194,10 @@ func reattachWalletTx(tx *gorm.DB, user User, group string) error {
 		solo.Quota = held.Quota
 		placed["quota"] = 0
 	}
+	// UNIFYAPI-FORK: see unifyapi_wallet_move_cache.go.
+	if err := bumpWalletMoveAuthVersionTx(tx, user.Id); err != nil {
+		return err
+	}
 	if err := CreateTenantWithTx(tx, solo); err != nil {
 		return err
 	}

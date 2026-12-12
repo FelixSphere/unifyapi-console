@@ -859,3 +859,36 @@ per model), `relaykit/dto/channel_settings.go`,
 `features/channels/types.ts`, `lib/channel-utils.ts`,
 `components/channels-columns.tsx` and all seven locale files (one string).
 No schema change.
+
+### Wallet moves and the cached wallet (unreleased)
+
+The Redis user hash carries `tenant_id`, and `ResolveBillingEntity` read it.
+A login moved into a wallet kept its cached `tenant_id = 0` until the hash
+expired (or longer, when a request that had read the row before the move
+wrote it back), and in that window `IncreaseUserQuota` / `DecreaseUserQuota`
+settled and refunded on the login's own `users.quota` while the reservation,
+resolved from the database, came out of the wallet.
+`model/unifyapi_wallet_move_cache.go`: the two balance writers resolve the
+wallet from the database (`resolveBillingEntityForWrite`), and reuse it for
+the write instead of resolving it twice; the batch flush sends a delta queued
+before a move into the wallet the login is in at flush time. Every wallet move
+(`JoinCustomerPoolTx`, `EnsureTenantForUserTx`, `AddUserToTenant`, a login
+leaving a shared wallet) advances the login's AuthVersion in the database in
+its own transaction and writes nothing to Redis before the commit, so a move
+in flight or rolled back never refuses or slows the login. After the commit it
+publishes the version as the cache floor and drops the hash, best effort: a
+Redis failure is logged and counted and the move stands. A request that read
+the row before the commit is refused its cache fill and reads the row again
+(`GetUserCache`). A logged-in login that joins a customer through
+`POST /api/partnership/:code/connect` keeps its current session with a rotated
+token (`auth` in the response); its other sessions end, as after any security
+change. `CreateTenantWithTx` retries a slug collision under a savepoint, and
+the pool backfill moves each member under a savepoint and each customer in its
+own transaction, so on PostgreSQL a failed statement no longer poisons the
+rest of the transaction, and one customer's failure is reported without
+stopping the others. Existing balances are not
+touched. Touch points, all marked `UNIFYAPI-FORK`: `model/user.go`,
+`model/customer_pool.go`, `model/tenant.go`, `model/customer_wallet.go`,
+`model/customer_pool_migration.go`, `model/partnership_program.go`,
+`model/billing_entity.go`, `model/user_cache.go`,
+`controller/partnership_program.go`.

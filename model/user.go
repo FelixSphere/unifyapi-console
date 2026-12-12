@@ -1317,12 +1317,12 @@ func IncreaseUserQuota(id int, quota int, db bool) (err error) {
 	if quota < 0 {
 		return errors.New("quota 不能为负数！")
 	}
-	entity, err := ResolveBillingEntity(id)
+	entity, err := resolveBillingEntityForWrite(id) // UNIFYAPI-FORK: not the cached wallet, see unifyapi_wallet_move_cache.go
 	if err != nil {
 		return err
 	}
 	if entity.IsTenant() {
-		if _, err := adjustBillingQuota(id, quota); err != nil { // UNIFYAPI-FORK: retried, see settlement_outbox.go
+		if err := adjustBillingQuota(entity, quota); err != nil { // UNIFYAPI-FORK: retried, see settlement_outbox.go
 			return err
 		}
 		_ = invalidateBillingQuotaCache(entity)
@@ -1353,12 +1353,12 @@ func DecreaseUserQuota(id int, quota int, db bool) (err error) {
 	if quota < 0 {
 		return errors.New("quota 不能为负数！")
 	}
-	entity, err := ResolveBillingEntity(id)
+	entity, err := resolveBillingEntityForWrite(id) // UNIFYAPI-FORK: not the cached wallet, see unifyapi_wallet_move_cache.go
 	if err != nil {
 		return err
 	}
 	if entity.IsTenant() {
-		if _, err := adjustBillingQuota(id, -quota); err != nil { // UNIFYAPI-FORK: retried, see settlement_outbox.go
+		if err := adjustBillingQuota(entity, -quota); err != nil { // UNIFYAPI-FORK: retried, see settlement_outbox.go
 			return err
 		}
 		_ = invalidateBillingQuotaCache(entity)
@@ -1451,6 +1451,23 @@ func updateUserUsedQuotaAndRequestCount(id int, quota int, count int) {
 func updateUserQuotaUsedQuotaAndRequestCount(id int, quota int, usedQuota int, requestCount int) {
 	if quota == 0 && usedQuota == 0 && requestCount == 0 {
 		return
+	}
+	// UNIFYAPI-FORK: a delta queued while the login had no wallet goes where
+	// its balance is now. A move in between carried users.quota into the
+	// wallet without these deltas, so adding them to users.quota would strand
+	// them there. See unifyapi_wallet_move_cache.go.
+	if quota != 0 {
+		if entity, err := resolveBillingEntityForWrite(id); err == nil && entity.IsTenant() {
+			if err := adjustBillingQuota(entity, quota); err != nil {
+				common.SysError(fmt.Sprintf("failed to batch update wallet %d for user %d: %v", entity.TenantId, id, err))
+			} else {
+				_ = invalidateBillingQuotaCache(entity)
+			}
+			quota = 0
+			if usedQuota == 0 && requestCount == 0 {
+				return
+			}
+		}
 	}
 
 	err := DB.Model(&User{}).Where("id = ?", id).Updates(
