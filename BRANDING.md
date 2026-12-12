@@ -864,43 +864,74 @@ No schema change.
 ### Merge safety: model-level auto-disable, unspoofable override context (unreleased)
 
 Two behaviours that were harmless while each channel had one model, fixed
-before the merge above. A channel that serves one model is unaffected by both.
+before the merge above. A channel that serves one model, a multi-key channel,
+and a channel with nothing disabled are unaffected by both.
 
 - **Auto-disable per model.** When `ShouldDisableChannel` (unchanged) says yes
-  on a channel that serves more than one model, the error is classified in
-  one place, `service/unifyapi_channel_disable_scope.go`. Channel-level, as
-  before: channel errors, status 401/402 and every other configured code
-  except 403/404, and every configured keyword except the two below (credit
-  balance, organization disabled, exceeded quota, invalid security token,
-  account not authorized, BALANCE_EXHAUSTED, and any added later).
-  Model-level: "Permission denied", "Operation not allowed", and 403/404 when
-  they are configured disable codes, provided nothing channel-level is also
-  present. A model-level error disables only that model: it is recorded in
-  the channel's `other_info.auto_disabled_models` (`{"<model>":{"reason",
-  "time"}}`), its abilities rows are set `enabled=false` in every group, the
-  live cache drops the channel from that model at once, and
-  `InitChannelCache` skips it on every rebuild. The root user is notified and
-  a system log line is written. Re-enabling the channel by status or tag, or
-  rebuilding its abilities on save, keeps the model off. It comes back when
-  a test of that model on that channel succeeds: the scheduled channel test
-  re-tests each recorded model under `AutomaticEnableChannelEnabled` (enabled
-  channels only), and an operator's single-channel test of that model also
-  clears it. The model name is the request's first-attempt name, which
-  abilities route by; a name the channel does not list falls back to
-  disabling the channel. Code: `model/unifyapi_channel_model_disable.go`,
-  `controller/unifyapi_channel_model_retest.go`.
-- **Override context keys.** A condition whose path starts with a key that
-  `BuildParamOverrideContext` fills (`original_model`, `upstream_model`,
-  `request_path`, `request_headers`, `header_override`, `retry_index`,
-  `is_retry`, `retry`, `last_error*`, `is_channel_test`) is read from that
-  context only; upstream read the body first, so a client could send its own
-  `original_model` and choose whether a per-model override applied. `model`
-  is a body field and still reads the body first. Code:
+  on a single-key channel that serves more than one model, the error is
+  classified in one place, `service/unifyapi_channel_disable_scope.go`.
+  Channel-level, as before: channel errors, status 401/402 and every other
+  configured code except 403/404, and every configured keyword except the two
+  below (credit balance, organization disabled, exceeded quota, invalid
+  security token, account not authorized, BALANCE_EXHAUSTED, and any added
+  later). Model-level: "Permission denied", "Operation not allowed", and
+  403/404 when they are configured disable codes, provided nothing
+  channel-level is also present. A multi-key channel keeps upstream's per-key
+  disabling whatever the error.
+  - Stored in its own table, `channel_model_disables` (channel, model,
+    reason, disabled_at, expires_at), not in `other_info`, so no whole-row
+    channel save or PATCH can overwrite or resurrect a record; every write is
+    a single-row insert or a conditional delete. The abilities rows of that
+    channel x model are disabled in every group; re-enabling the channel (by
+    status or tag) and rebuilding its abilities keep them disabled.
+  - Every record expires, by default after 30 minutes (option
+    `ChannelModelDisableMinutes`). The cache stops honouring it at its next
+    rebuild and a master-node sweeper deletes it and re-enables the abilities
+    once a minute; real traffic or the next test then decides again, and a
+    repeat error disables it again. Models the channel test cannot exercise
+    (video, task, some image/rerank) rely on this.
+  - A second model disabled on the same channel within 10 minutes (option
+    `ChannelModelDisableEscalateMinutes`) is treated as key-level: the channel
+    is disabled exactly as upstream would and the model records are cleared.
+  - The scheduled channel test re-tests each disabled model under
+    `AutomaticEnableChannelEnabled` (reusing the result of the model it has
+    just tested) and re-enables it early on success. Its summary counts a
+    disable only when the channel itself was disabled. An operator's
+    single-channel test of the model, or the re-enable action, clears it too.
+  - Editing a channel's model list drops records of removed models.
+  - Shown in the admin channel list (a warning badge on the Models column)
+    and in the channel editor, with reason, expiry and a Re-enable button
+    (`POST /api/channel/:id/models/enable`); the list and detail endpoints
+    return them as `auto_disabled_models` (read-only, never stored on the
+    channel). Disable/enable notifications are limited to one per hour per
+    channel x model x kind.
+  Code: `model/unifyapi_channel_model_disable.go`,
+  `service/unifyapi_channel_disable_scope.go`,
+  `controller/unifyapi_channel_model_retest.go`,
+  `setting/operation_setting/unifyapi_channel_model_disable.go`,
+  `web/src/features/channels/components/auto-disabled-models.tsx`.
+- **Override context keys.** A request-level condition (an operation's own
+  `conditions`) whose path starts with a key that `BuildParamOverrideContext`
+  fills (`original_model`, `upstream_model`, `request_path`,
+  `request_headers`, `header_override`, `retry_index`, `is_retry`, `retry`,
+  `last_error*`, `is_channel_test`) is read from that context only; upstream
+  read the body first, so a client could send its own `original_model` and
+  choose whether a per-model override applied. `model` is a body field and
+  still reads the body first. `prune_objects` conditions are read against
+  each nested object and keep their old meaning. Code:
   `relay/common/unifyapi_override_context_keys.go`.
 
 Touch points in upstream files, all marked `UNIFYAPI-FORK`:
 `controller/relay.go` (`processChannelError`), `controller/channel-test.go`
-(scheduled re-test, operator test), `model/ability.go` (abilities rebuilt and
-re-enabled keep a disabled model off), `model/channel_cache.go` (rebuild skips
-it), `relay/common/override.go` (`checkSingleCondition`). No schema change, no
-web change.
+(scheduled re-test and count, operator test), `controller/channel.go` (list
+and detail fill), `controller/channel_authz.go` (`auto_disabled_models` is
+read-only), `router/channel-router.go`, `model/ability.go` (abilities rebuilt
+and re-enabled keep a disabled model off; removed models' records dropped),
+`model/channel_cache.go` (rebuild skips unexpired records), `model/channel.go`
+(`AutoDisabledModels`), `model/main.go` (migration), `model/option.go` (two
+options), `main.go` (sweeper), `relay/common/override.go`
+(`checkConditionsScoped`), and in `web/` `features/channels/{api,types}.ts`,
+`components/channels-columns.tsx`, `components/drawers/channel-mutate-drawer.tsx`,
+`features/system-settings/{types.ts,models/index.tsx,models/section-registry.tsx,models/routing-reliability-section.tsx}`,
+`features/models/components/drawers/model-mutate-drawer.tsx` and all seven
+locale files. One new table.

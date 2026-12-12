@@ -5559,6 +5559,18 @@
     "Your price {{discount}} of list price": "あなたの価格は定価の {{discount}}",
     "of list price": "定価比",
     "Newest": "最新",
-    "Show less": "折りたたむ"
+    "Show less": "折りたたむ",
+    "{{count}} model(s) disabled": "{{count}} 個のモデルが無効",
+    "Disabled on this channel only": "このチャネルでのみ無効",
+    "Automatic disabling took these models off this channel after a model-level error. The channel and its other models keep serving.": "モデル単位のエラーにより、自動無効化がこれらのモデルをこのチャネルから外しました。チャネルと他のモデルは引き続き提供されます。",
+    "Re-enable": "再有効化",
+    "Routes again at {{time}}": "{{time}} にルーティング再開",
+    "Reason: {{reason}}": "理由：{{reason}}",
+    "Model re-enabled on this channel": "このチャネルでモデルを再有効化しました",
+    "Failed to re-enable the model": "モデルの再有効化に失敗しました",
+    "Model disable duration (minutes)": "モデル無効化の期間（分）",
+    "On a channel serving several models, a model-level error disables only that model for this long; then it routes again": "複数のモデルを提供するチャネルでは、モデル単位のエラーはそのモデルだけをこの期間無効にし、その後ルーティングを再開します",
+    "Model disable escalation window (minutes)": "モデル無効化のエスカレーション期間（分）",
+    "If a second model on the same channel is disabled within this window, the whole channel is disabled instead": "この期間内に同じチャネルで2つ目のモデルが無効になった場合、代わりにチャネル全体を無効にします"
   }
 }

@@ -5559,6 +5559,18 @@
     "Your price {{discount}} of list price": "Ваша цена: {{discount}} от прейскурантной",
     "of list price": "от прейскуранта",
     "Newest": "Новейшая",
-    "Show less": "Свернуть"
+    "Show less": "Свернуть",
+    "{{count}} model(s) disabled": "Отключено моделей: {{count}}",
+    "Disabled on this channel only": "Отключено только на этом канале",
+    "Automatic disabling took these models off this channel after a model-level error. The channel and its other models keep serving.": "Автоотключение сняло эти модели с канала после ошибки уровня модели. Канал и остальные его модели продолжают работать.",
+    "Re-enable": "Включить снова",
+    "Routes again at {{time}}": "Снова в маршрутизации с {{time}}",
+    "Reason: {{reason}}": "Причина: {{reason}}",
+    "Model re-enabled on this channel": "Модель снова включена на этом канале",
+    "Failed to re-enable the model": "Не удалось снова включить модель",
+    "Model disable duration (minutes)": "Длительность отключения модели (минуты)",
+    "On a channel serving several models, a model-level error disables only that model for this long; then it routes again": "На канале с несколькими моделями ошибка уровня модели отключает только эту модель на указанное время, затем она снова получает запросы",
+    "Model disable escalation window (minutes)": "Окно эскалации отключения моделей (минуты)",
+    "If a second model on the same channel is disabled within this window, the whole channel is disabled instead": "Если в этом окне на том же канале отключается вторая модель, вместо этого отключается весь канал"
   }
 }

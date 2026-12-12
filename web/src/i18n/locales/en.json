@@ -5629,6 +5629,18 @@
     "Your price {{discount}} of list price": "Your price {{discount}} of list price",
     "of list price": "of list price",
     "Newest": "Newest",
-    "Show less": "Show less"
+    "Show less": "Show less",
+    "{{count}} model(s) disabled": "{{count}} model(s) disabled",
+    "Disabled on this channel only": "Disabled on this channel only",
+    "Automatic disabling took these models off this channel after a model-level error. The channel and its other models keep serving.": "Automatic disabling took these models off this channel after a model-level error. The channel and its other models keep serving.",
+    "Re-enable": "Re-enable",
+    "Routes again at {{time}}": "Routes again at {{time}}",
+    "Reason: {{reason}}": "Reason: {{reason}}",
+    "Model re-enabled on this channel": "Model re-enabled on this channel",
+    "Failed to re-enable the model": "Failed to re-enable the model",
+    "Model disable duration (minutes)": "Model disable duration (minutes)",
+    "On a channel serving several models, a model-level error disables only that model for this long; then it routes again": "On a channel serving several models, a model-level error disables only that model for this long; then it routes again",
+    "Model disable escalation window (minutes)": "Model disable escalation window (minutes)",
+    "If a second model on the same channel is disabled within this window, the whole channel is disabled instead": "If a second model on the same channel is disabled within this window, the whole channel is disabled instead"
   }
 }

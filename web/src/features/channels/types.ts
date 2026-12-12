@@ -34,6 +34,17 @@ export const channelInfoSchema = z.object({
 
 export type ChannelInfo = z.infer<typeof channelInfoSchema>
 
+// UNIFYAPI-FORK: one model disabled alone on a channel
+// (model/unifyapi_channel_model_disable.go).
+export const autoDisabledModelSchema = z.object({
+  channel_id: z.number(),
+  model: z.string(),
+  reason: z.string().default(''),
+  disabled_at: z.number(),
+  expires_at: z.number(),
+})
+export type AutoDisabledModel = z.infer<typeof autoDisabledModelSchema>
+
 export const channelSchema = z.object({
   id: z.number(),
   type: z.number(),
@@ -62,6 +73,9 @@ export const channelSchema = z.object({
   // UNIFYAPI-FORK: the vendor of the channel's models ("mixed" when they
   // disagree), sent by the list endpoints only.
   model_vendor: z.string().nullish(),
+  // UNIFYAPI-FORK: models automatic disabling took off this channel alone,
+  // until expires_at; sent by the list and detail endpoints only.
+  auto_disabled_models: z.array(autoDisabledModelSchema).nullish(),
   auto_ban: z.number().nullish(),
   other_info: z.string().default(''),
   tag: z.string().nullish(),
