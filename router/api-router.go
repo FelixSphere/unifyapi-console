@@ -462,6 +462,8 @@ func SetApiRouter(router *gin.Engine) {
 			mine.POST("/:id/ai", controller.AskSupportAI)
 			mine.POST("/:id/handoff", controller.HandOffMySupportTicket)
 
+			supportRoute.GET("/admin/feedback", middleware.AdminAuth(), controller.SupportFeedback)
+
 			inbox := supportRoute.Group("/admin/tickets", middleware.AdminAuth())
 			inbox.GET("", controller.ListSupportTickets)
 			inbox.GET("/:id", controller.GetSupportTicket)
