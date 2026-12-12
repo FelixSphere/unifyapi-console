@@ -181,7 +181,7 @@ func PaySupplierShare(supplierId int, req SharePayoutRequest) (*SharePayoutResul
 		if req.Method == CreditLotPayoutPlatformCredit {
 			paidQuota = int(result.AmountUSD * common.QuotaPerUnit)
 			if paidQuota > 0 {
-				entity, err := IncreaseUserQuotaWithTx(tx, supplier.UserId, paidQuota)
+				entity, err := IncreaseUserQuotaWithTx(WithLedger(tx, LedgerFor(LedgerReasonSupplierPayout, "credit_supplier", supplier.Id)), supplier.UserId, paidQuota) // UNIFYAPI-FORK: ledger reason
 				if err != nil {
 					return err
 				}

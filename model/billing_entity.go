@@ -77,14 +77,25 @@ func ResolveBillingEntity(userId int) (BillingEntity, error) {
 // a fresh connection, and a refused attempt never reached the server.
 //
 // UNIFYAPI-FORK: takes the resolved entity rather than resolving it a second
-// time; the statement is the one adjustBillingQuotaWithTx issues.
-func adjustBillingQuota(entity BillingEntity, delta int) error {
+// time; the statement is the one adjustBillingQuotaWithTx issues. With the
+// shadow balance ledger on (unifyapi_balance_ledger.go) the statement and its
+// ledger row run in one transaction of their own; off, it is the single
+// statement on DB.
+func adjustBillingQuota(entity BillingEntity, delta int, meta LedgerMeta) error {
 	return retryConnectionClass(func() error {
-		query := DB.Model(&User{}).Where("id = ?", entity.UserId)
-		if entity.IsTenant() {
-			query = DB.Model(&Tenant{}).Where("id = ?", entity.TenantId)
-		}
-		return query.Update("quota", gorm.Expr("quota + ?", delta)).Error
+		return ledgerTransaction(WithLedger(DB, meta), func(tx *gorm.DB) error {
+			tx = withLedgerDefault(tx)
+			query := tx.Model(&User{}).Where("id = ?", entity.UserId)
+			if entity.IsTenant() {
+				query = tx.Model(&Tenant{}).Where("id = ?", entity.TenantId)
+			}
+			result := query.Update("quota", gorm.Expr("quota + ?", delta))
+			if result.Error != nil {
+				return result.Error
+			}
+			recordBillingEntityChange(tx, entity, int64(delta), result.RowsAffected, nil)
+			return nil
+		})
 	})
 }
 
@@ -141,6 +152,19 @@ func InvalidateBillingQuotaCacheForUser(userId int) error {
 }
 
 func adjustBillingQuotaWithTx(tx *gorm.DB, userId int, delta int) (BillingEntity, error) {
+	// UNIFYAPI-FORK: shadow balance ledger. With the switch on, a write made
+	// outside a transaction gets one, so the balance and its ledger row commit
+	// together. With it off this is the statement it always was.
+	if needsLedgerTransaction(tx) {
+		var entity BillingEntity
+		err := tx.Transaction(func(inner *gorm.DB) error {
+			var err error
+			entity, err = adjustBillingQuotaWithTx(inner, userId, delta)
+			return err
+		})
+		return entity, err
+	}
+	tx = withLedgerDefault(tx)
 	entity, err := resolveBillingEntity(tx, userId)
 	if err != nil {
 		return BillingEntity{}, err
@@ -149,9 +173,11 @@ func adjustBillingQuotaWithTx(tx *gorm.DB, userId int, delta int) (BillingEntity
 	if entity.IsTenant() {
 		query = tx.Model(&Tenant{}).Where("id = ?", entity.TenantId)
 	}
-	if err := query.Update("quota", gorm.Expr("quota + ?", delta)).Error; err != nil {
+	result := query.Update("quota", gorm.Expr("quota + ?", delta))
+	if err := result.Error; err != nil {
 		return BillingEntity{}, err
 	}
+	recordBillingEntityChange(tx, entity, int64(delta), result.RowsAffected, nil)
 	return entity, nil
 }
 
@@ -163,17 +189,34 @@ func IncreaseUserQuotaWithTx(tx *gorm.DB, userId int, quota int) (BillingEntity,
 }
 
 func setBillingQuotaWithTx(tx *gorm.DB, userId int, quota int) (BillingEntity, error) {
+	// UNIFYAPI-FORK: shadow balance ledger. An absolute write is ledgered as
+	// the delta from the value the row held, read under lock in the same
+	// transaction.
+	if needsLedgerTransaction(tx) {
+		var entity BillingEntity
+		err := tx.Transaction(func(inner *gorm.DB) error {
+			var err error
+			entity, err = setBillingQuotaWithTx(inner, userId, quota)
+			return err
+		})
+		return entity, err
+	}
+	tx = withLedgerDefault(tx)
 	entity, err := resolveBillingEntity(tx, userId)
 	if err != nil {
 		return BillingEntity{}, err
 	}
+	kind, accountId := LedgerAccountUser, entity.UserId
 	query := tx.Model(&User{}).Where("id = ?", entity.UserId)
 	if entity.IsTenant() {
+		kind, accountId = LedgerAccountTenant, entity.TenantId
 		query = tx.Model(&Tenant{}).Where("id = ?", entity.TenantId)
 	}
+	before, haveBefore := lockedLedgerBalance(tx, kind, accountId)
 	if err := query.Update("quota", quota).Error; err != nil {
 		return BillingEntity{}, err
 	}
+	ledgerSetBalance(tx, kind, accountId, before, haveBefore, int64(quota))
 	return entity, nil
 }
 
@@ -192,7 +235,12 @@ func setBillingQuotaWithTx(tx *gorm.DB, userId int, quota int) (BillingEntity, e
 // Spending is unaffected: the relay refuses a request once the balance is at or
 // below zero, so a customer in debt cannot run up more of it.
 func SetUserQuota(userId int, quota int) error {
-	entity, err := setBillingQuotaWithTx(DB, userId, quota)
+	return SetUserQuotaFor(LedgerMeta{}, userId, quota)
+}
+
+// SetUserQuotaFor is SetUserQuota with the reason the balance is being set.
+func SetUserQuotaFor(meta LedgerMeta, userId int, quota int) error {
+	entity, err := setBillingQuotaWithTx(WithLedger(DB, meta), userId, quota)
 	if err != nil {
 		return err
 	}
@@ -201,6 +249,17 @@ func SetUserQuota(userId int, quota int) error {
 }
 
 func tryDecreaseUserQuotaWithTx(tx *gorm.DB, userId int, quota int) (BillingEntity, error) {
+	// UNIFYAPI-FORK: shadow balance ledger, as in adjustBillingQuotaWithTx.
+	if needsLedgerTransaction(tx) {
+		var entity BillingEntity
+		err := tx.Transaction(func(inner *gorm.DB) error {
+			var err error
+			entity, err = tryDecreaseUserQuotaWithTx(inner, userId, quota)
+			return err
+		})
+		return entity, err
+	}
+	tx = withLedgerDefault(tx)
 	entity, err := resolveBillingEntity(tx, userId)
 	if err != nil {
 		return BillingEntity{}, err
@@ -216,6 +275,7 @@ func tryDecreaseUserQuotaWithTx(tx *gorm.DB, userId int, quota int) (BillingEnti
 	if result.RowsAffected != 1 {
 		return BillingEntity{}, ErrInsufficientBillingQuota
 	}
+	recordBillingEntityChange(tx, entity, -int64(quota), result.RowsAffected, nil)
 	return entity, nil
 }
 
@@ -230,10 +290,15 @@ func TryDecreaseUserQuotaWithTx(tx *gorm.DB, userId int, quota int) (BillingEnti
 // overdraw the shared billing entity. Settlement adjustments still use
 // DecreaseUserQuota because an upstream response may exceed its reservation.
 func TryDecreaseUserQuota(userId int, quota int) error {
+	return TryDecreaseUserQuotaFor(LedgerMeta{}, userId, quota)
+}
+
+// TryDecreaseUserQuotaFor is TryDecreaseUserQuota with the reason.
+func TryDecreaseUserQuotaFor(meta LedgerMeta, userId int, quota int) error {
 	if quota < 0 {
 		return errors.New("quota cannot be negative")
 	}
-	entity, err := tryDecreaseUserQuotaWithTx(DB, userId, quota)
+	entity, err := tryDecreaseUserQuotaWithTx(WithLedger(DB, meta), userId, quota)
 	if err != nil {
 		return err
 	}

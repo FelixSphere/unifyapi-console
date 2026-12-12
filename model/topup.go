@@ -177,7 +177,7 @@ func Recharge(referenceId string, customerId string, callerIp string) (err error
 		if err = tx.Model(&User{}).Where("id = ?", topUp.UserId).Update("stripe_customer", customerId).Error; err != nil {
 			return err
 		}
-		if _, err = IncreaseUserQuotaWithTx(tx, topUp.UserId, int(quota)); err != nil {
+		if _, err = IncreaseUserQuotaWithTx(WithLedger(tx, LedgerFor(LedgerReasonTopUp, "top_up", topUp.TradeNo)), topUp.UserId, int(quota)); err != nil { // UNIFYAPI-FORK: ledger reason
 			return err
 		}
 
@@ -407,7 +407,7 @@ func ManualCompleteTopUp(tradeNo string, callerIp string) error {
 		}
 
 		// Credit the payer's shared billing entity immediately.
-		if _, err := IncreaseUserQuotaWithTx(tx, topUp.UserId, quotaToAdd); err != nil {
+		if _, err := IncreaseUserQuotaWithTx(WithLedger(tx, LedgerFor(LedgerReasonTopUp, "top_up", topUp.TradeNo)), topUp.UserId, quotaToAdd); err != nil { // UNIFYAPI-FORK: ledger reason
 			return err
 		}
 
@@ -486,7 +486,7 @@ func RechargeCreem(referenceId string, customerEmail string, customerName string
 				return err
 			}
 		}
-		if _, err = IncreaseUserQuotaWithTx(tx, topUp.UserId, int(quota)); err != nil {
+		if _, err = IncreaseUserQuotaWithTx(WithLedger(tx, LedgerFor(LedgerReasonTopUp, "top_up", topUp.TradeNo)), topUp.UserId, int(quota)); err != nil { // UNIFYAPI-FORK: ledger reason
 			return err
 		}
 
@@ -548,7 +548,7 @@ func RechargeWaffo(tradeNo string, callerIp string) (err error) {
 			return err
 		}
 
-		if _, err := IncreaseUserQuotaWithTx(tx, topUp.UserId, quotaToAdd); err != nil {
+		if _, err := IncreaseUserQuotaWithTx(WithLedger(tx, LedgerFor(LedgerReasonTopUp, "top_up", topUp.TradeNo)), topUp.UserId, quotaToAdd); err != nil { // UNIFYAPI-FORK: ledger reason
 			return err
 		}
 
@@ -610,7 +610,7 @@ func RechargeWaffoPancake(tradeNo string) (err error) {
 			return err
 		}
 
-		if _, err := IncreaseUserQuotaWithTx(tx, topUp.UserId, quotaToAdd); err != nil {
+		if _, err := IncreaseUserQuotaWithTx(WithLedger(tx, LedgerFor(LedgerReasonTopUp, "top_up", topUp.TradeNo)), topUp.UserId, quotaToAdd); err != nil { // UNIFYAPI-FORK: ledger reason
 			return err
 		}
 

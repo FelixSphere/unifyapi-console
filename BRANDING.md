@@ -1058,3 +1058,57 @@ options), `main.go` (sweeper), `relay/common/override.go`
 `features/system-settings/{types.ts,models/index.tsx,models/section-registry.tsx,models/routing-reliability-section.tsx}`,
 `features/models/components/drawers/model-mutate-drawer.tsx` and all seven
 locale files. One new table.
+
+### Shadow balance ledger (unreleased, off)
+
+Operator requirement 2026-12-11: balances, statements and reconciliation must
+be exact to the cent. Step 1 is an append-only table, `balance_ledger`, with
+one row for every change to a balance column: `users.quota`, `tenants.quota`
+and `tenant_credit_grants.remaining_quota`. A row carries the account (kind and
+id), a signed int64 delta in quota units, a reason, a reference (request id,
+top-up trade number, redemption id, hold id ...), the operator's id for admin
+edits, and the balance after the change where the writer already knows it.
+
+It is a SHADOW: the balance columns stay the source of truth, nothing reads
+the ledger to decide a charge, and a ledger insert that fails is counted and
+logged while the customer's write goes ahead (a PostgreSQL insert runs under a
+SAVEPOINT for that reason). The switch is the options row
+`BalanceLedgerEnabled`, `false` by default; off, no row is written and every
+balance write runs the statement it always ran. On, a balance write made
+outside a transaction (the relay's reserve and settle) gets one of its own so
+the balance and its row commit together; batched user deltas
+(`BATCH_UPDATE_ENABLED`) carry their rows in memory beside the delta and write
+both in one transaction at the flush.
+
+The `balance_ledger` system task (hourly wake, master only) writes one
+`opening` row per account the first time it runs after the switch goes on,
+waiting `max(3 x SYNC_FREQUENCY, 2 min)` so every node sees the switch first;
+saving the switch again resets the bookkeeping (options row
+`BalanceLedgerState`) and the next run opens again. After that it checks every
+account at least daily: balance = base.balance_after + the deltas after it,
+where the base is the latest opening or `checkpoint` row; a difference is
+re-read under the balance row's lock before it is reported, and logged as
+`RECONCILE critical [balance_ledger/<kind>:<id>] ledger-mismatch`. A GORM
+update of a balance column that no ledgered path made is counted and logged
+with its caller. Root API: `GET /api/balance-ledger/status`, `/mismatches`,
+`/entries?account_kind=&account_id=`, `POST /api/balance-ledger/check`.
+
+New files: `model/unifyapi_balance_ledger.go`,
+`model/unifyapi_balance_ledger_check.go`,
+`controller/unifyapi_balance_ledger.go`. Touch points in upstream files, all
+marked `UNIFYAPI-FORK`: `main.go` (migration, callbacks), `model/option.go`
+(the switch, reset on save), `model/user.go` (`IncreaseUserQuotaFor` /
+`DecreaseUserQuotaFor`, the direct and batched writes, invite reward save,
+affiliate transfer, hard delete), `model/utils.go` (batch flush),
+`model/topup.go`, `model/checkin.go`, `model/redemption.go`,
+`model/subscription.go`, `controller/midjourney.go` (task refund),
+`controller/topup.go` (epay),
+`controller/user.go` (operator named), `controller/system_task_handlers.go`,
+`router/api-router.go`, `service/quota.go`, `service/billing_session.go`,
+`service/funding_source.go`, `service/task_billing.go`; and in fork files
+`model/billing_entity.go`, `model/tenant.go`, `model/customer_pool.go`,
+`model/customer_pool_migration.go`, `model/customer_wallet.go`,
+`model/partnership_program.go`, `model/builder_integration.go`,
+`model/credit_pool.go`, `model/credit_share_payout.go`,
+`model/compute_hold.go`, `model/settlement_outbox.go`,
+`model/binance_pay.go`, `model/operator_grant.go`.

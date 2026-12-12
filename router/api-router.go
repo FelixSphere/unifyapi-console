@@ -251,6 +251,17 @@ func SetApiRouter(router *gin.Engine) {
 		}
 		// UNIFYAPI-FORK: the contract SLA. See router/unifyapi_sla_contract.go.
 		registerSLAContractRoutes(apiRouter)
+		// UNIFYAPI-FORK: the shadow balance ledger's status, mismatches and
+		// rows. RootAuth: every customer's balance. See
+		// controller/unifyapi_balance_ledger.go.
+		balanceLedgerRoute := apiRouter.Group("/balance-ledger")
+		balanceLedgerRoute.Use(middleware.RootAuth())
+		{
+			balanceLedgerRoute.GET("/status", controller.GetBalanceLedgerStatus)
+			balanceLedgerRoute.GET("/mismatches", controller.GetBalanceLedgerMismatches)
+			balanceLedgerRoute.GET("/entries", controller.GetBalanceLedgerEntries)
+			balanceLedgerRoute.POST("/check", controller.RunBalanceLedgerCheck)
+		}
 		optionRoute := apiRouter.Group("/option")
 		optionRoute.Use(middleware.RootAuth())
 		{

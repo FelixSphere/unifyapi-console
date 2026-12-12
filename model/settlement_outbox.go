@@ -294,7 +294,7 @@ func applyPendingCharge(item *PendingSettlement) error {
 		}
 		if item.WalletDelta != 0 {
 			var err error
-			if entity, err = adjustBillingQuotaWithTx(tx, item.UserId, -item.WalletDelta); err != nil {
+			if entity, err = adjustBillingQuotaWithTx(WithLedger(tx, LedgerFor(LedgerReasonOutboxReplay, "request", item.RequestId)), item.UserId, -item.WalletDelta); err != nil { // UNIFYAPI-FORK: ledger reason
 				return err
 			}
 			walletTouched = true

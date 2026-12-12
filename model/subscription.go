@@ -773,7 +773,7 @@ func PurchaseSubscriptionWithBalance(userId int, planId int) error {
 		}
 
 		if requiredQuota > 0 {
-			if _, err := TryDecreaseUserQuotaWithTx(tx, userId, requiredQuota); err != nil {
+			if _, err := TryDecreaseUserQuotaWithTx(WithLedger(tx, LedgerFor(LedgerReasonSubscription, "subscription_plan", planId)), userId, requiredQuota); err != nil { // UNIFYAPI-FORK: ledger reason
 				if errors.Is(err, ErrInsufficientBillingQuota) {
 					return errors.New("余额不足")
 				}

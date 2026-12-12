@@ -101,7 +101,7 @@ func userCheckinWithTransaction(checkin *Checkin, userId int, quotaAwarded int) 
 		}
 
 		// 步骤2: 在事务中增加用户额度
-		if _, err := IncreaseUserQuotaWithTx(tx, userId, quotaAwarded); err != nil {
+		if _, err := IncreaseUserQuotaWithTx(WithLedger(tx, LedgerFor(LedgerReasonCheckin, "checkin", checkin.Id)), userId, quotaAwarded); err != nil { // UNIFYAPI-FORK: ledger reason
 			return errors.New("签到失败：更新额度出错")
 		}
 
@@ -126,7 +126,7 @@ func userCheckinWithoutTransaction(checkin *Checkin, userId int, quotaAwarded in
 
 	// 步骤2: 增加用户额度
 	// 使用 db=true 强制直接写入数据库，不使用批量更新
-	if err := IncreaseUserQuota(userId, quotaAwarded, true); err != nil {
+	if err := IncreaseUserQuotaFor(LedgerFor(LedgerReasonCheckin, "checkin", checkin.Id), userId, quotaAwarded, true); err != nil { // UNIFYAPI-FORK: ledger reason
 		// 如果增加额度失败，需要回滚签到记录
 		DB.Delete(checkin)
 		return nil, errors.New("签到失败：更新额度出错")

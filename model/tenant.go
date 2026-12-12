@@ -239,15 +239,20 @@ func EnsureTenantForUserTx(tx *gorm.DB, userId int) (*Tenant, error) {
 	if err := bumpWalletMoveAuthVersionTx(tx, user.Id); err != nil {
 		return nil, err
 	}
-	if err := CreateTenantWithTx(tx, tenant); err != nil {
+	// UNIFYAPI-FORK: shadow balance ledger. The user row was read without a
+	// lock, so what it held when zeroed is read again under one.
+	ltx := WithLedger(tx, LedgerFor(LedgerReasonWalletMove, "user", user.Id))
+	before, haveBefore := lockedLedgerBalance(ltx, LedgerAccountUser, user.Id)
+	if err := CreateTenantWithTx(ltx, tenant); err != nil {
 		return nil, err
 	}
 
 	// Move the balance onto the tenant in the same transaction.
-	if err := tx.Model(&User{}).Where("id = ?", user.Id).
+	if err := ltx.Model(&User{}).Where("id = ?", user.Id).
 		Updates(map[string]any{"tenant_id": tenant.Id, "quota": 0}).Error; err != nil {
 		return nil, err
 	}
+	ledgerSetBalance(ltx, LedgerAccountUser, user.Id, before, haveBefore, 0)
 
 	return tenant, nil
 }
@@ -305,14 +310,24 @@ func AddUserToTenant(userId int, tenantId int) error {
 		if err := bumpWalletMoveAuthVersionTx(tx, userId); err != nil {
 			return err
 		}
+		// UNIFYAPI-FORK: shadow balance ledger; the user row is re-read
+		// under lock because the read above took none.
+		tx = WithLedger(tx, LedgerFor(LedgerReasonWalletMove, "user", userId))
+		before, haveBefore := lockedLedgerBalance(tx, LedgerAccountUser, userId)
 		if user.Quota != 0 {
-			if err := tx.Model(&Tenant{}).Where("id = ?", tenantId).
-				Update("quota", gorm.Expr("quota + ?", user.Quota)).Error; err != nil {
-				return err
+			result := tx.Model(&Tenant{}).Where("id = ?", tenantId).
+				Update("quota", gorm.Expr("quota + ?", user.Quota))
+			if result.Error != nil {
+				return result.Error
 			}
+			recordBillingEntityChange(tx, BillingEntity{UserId: userId, TenantId: tenantId}, int64(user.Quota), result.RowsAffected, nil)
 		}
-		return tx.Model(&User{}).Where("id = ?", userId).
-			Updates(map[string]any{"tenant_id": tenantId, "quota": 0}).Error
+		if err := tx.Model(&User{}).Where("id = ?", userId).
+			Updates(map[string]any{"tenant_id": tenantId, "quota": 0}).Error; err != nil {
+			return err
+		}
+		ledgerSetBalance(tx, LedgerAccountUser, userId, before, haveBefore, 0)
+		return nil
 	})
 	if err != nil {
 		return err
