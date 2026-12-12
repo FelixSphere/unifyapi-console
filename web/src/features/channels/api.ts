@@ -154,6 +154,19 @@ export async function updateChannelStatus(
   return res.data
 }
 
+// UNIFYAPI-FORK: re-enable one model disabled alone on a channel.
+export async function enableChannelModel(
+  id: number,
+  model: string
+): Promise<{ success: boolean; message?: string; data?: boolean }> {
+  const res = await api.post(
+    `/api/channel/${id}/models/enable`,
+    { model },
+    channelActionConfig()
+  )
+  return res.data
+}
+
 /**
  * Batch update channel enabled/disabled status.
  */

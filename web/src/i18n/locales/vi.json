@@ -5559,6 +5559,18 @@
     "Your price {{discount}} of list price": "Giá của bạn: {{discount}} giá niêm yết",
     "of list price": "giá niêm yết",
     "Newest": "Mới nhất",
-    "Show less": "Thu gọn"
+    "Show less": "Thu gọn",
+    "{{count}} model(s) disabled": "{{count}} mô hình đã bị tắt",
+    "Disabled on this channel only": "Chỉ bị tắt trên kênh này",
+    "Automatic disabling took these models off this channel after a model-level error. The channel and its other models keep serving.": "Tự động tắt đã gỡ các mô hình này khỏi kênh sau lỗi ở cấp mô hình. Kênh và các mô hình khác vẫn tiếp tục phục vụ.",
+    "Re-enable": "Bật lại",
+    "Routes again at {{time}}": "Định tuyến lại lúc {{time}}",
+    "Reason: {{reason}}": "Lý do: {{reason}}",
+    "Model re-enabled on this channel": "Đã bật lại mô hình trên kênh này",
+    "Failed to re-enable the model": "Không bật lại được mô hình",
+    "Model disable duration (minutes)": "Thời gian tắt mô hình (phút)",
+    "On a channel serving several models, a model-level error disables only that model for this long; then it routes again": "Trên kênh phục vụ nhiều mô hình, lỗi ở cấp mô hình chỉ tắt mô hình đó trong khoảng thời gian này; sau đó mô hình được định tuyến lại",
+    "Model disable escalation window (minutes)": "Khoảng thời gian nâng cấp tắt mô hình (phút)",
+    "If a second model on the same channel is disabled within this window, the whole channel is disabled instead": "Nếu một mô hình thứ hai trên cùng kênh bị tắt trong khoảng thời gian này, toàn bộ kênh sẽ bị tắt thay vào đó"
   }
 }

@@ -5563,6 +5563,18 @@
     "Your price {{discount}} of list price": "您的價格為標價的 {{discount}}",
     "of list price": "標價倍率",
     "Newest": "最新",
-    "Show less": "收起"
+    "Show less": "收起",
+    "{{count}} model(s) disabled": "{{count}} 個模型已停用",
+    "Disabled on this channel only": "僅在此渠道上停用",
+    "Automatic disabling took these models off this channel after a model-level error. The channel and its other models keep serving.": "自動停用在發生模型層級錯誤後將這些模型從此渠道下線。渠道及其其他模型照常服務。",
+    "Re-enable": "重新啟用",
+    "Routes again at {{time}}": "將於 {{time}} 恢復路由",
+    "Reason: {{reason}}": "原因：{{reason}}",
+    "Model re-enabled on this channel": "已在此渠道上重新啟用該模型",
+    "Failed to re-enable the model": "重新啟用模型失敗",
+    "Model disable duration (minutes)": "模型停用時長（分鐘）",
+    "On a channel serving several models, a model-level error disables only that model for this long; then it routes again": "在服務多個模型的渠道上，模型層級錯誤只會停用該模型這麼長時間，之後恢復路由",
+    "Model disable escalation window (minutes)": "模型停用升級視窗（分鐘）",
+    "If a second model on the same channel is disabled within this window, the whole channel is disabled instead": "如果同一渠道在此視窗內有第二個模型被停用，則改為停用整個渠道"
   }
 }

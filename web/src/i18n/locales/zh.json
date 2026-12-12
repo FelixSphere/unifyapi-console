@@ -5633,6 +5633,18 @@
     "Your price {{discount}} of list price": "您的价格为标价的 {{discount}}",
     "of list price": "标价倍率",
     "Newest": "最新",
-    "Show less": "收起"
+    "Show less": "收起",
+    "{{count}} model(s) disabled": "{{count}} 个模型已禁用",
+    "Disabled on this channel only": "仅在此渠道上禁用",
+    "Automatic disabling took these models off this channel after a model-level error. The channel and its other models keep serving.": "自动禁用在出现模型级错误后将这些模型从此渠道下线。渠道及其其他模型照常服务。",
+    "Re-enable": "重新启用",
+    "Routes again at {{time}}": "将于 {{time}} 恢复路由",
+    "Reason: {{reason}}": "原因：{{reason}}",
+    "Model re-enabled on this channel": "已在此渠道上重新启用该模型",
+    "Failed to re-enable the model": "重新启用模型失败",
+    "Model disable duration (minutes)": "模型禁用时长（分钟）",
+    "On a channel serving several models, a model-level error disables only that model for this long; then it routes again": "在服务多个模型的渠道上，模型级错误只会禁用该模型这么长时间，之后恢复路由",
+    "Model disable escalation window (minutes)": "模型禁用升级窗口（分钟）",
+    "If a second model on the same channel is disabled within this window, the whole channel is disabled instead": "如果同一渠道在此窗口内有第二个模型被禁用，则改为禁用整个渠道"
   }
 }

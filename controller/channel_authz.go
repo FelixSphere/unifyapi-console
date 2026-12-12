@@ -90,6 +90,9 @@ var channelReadOnlyFields = map[string]struct{}{
 	"used_quota":           {},
 	// UNIFYAPI-FORK: derived from models for the list, never stored.
 	"model_vendor": {},
+	// UNIFYAPI-FORK: read from channel_model_disables for the list, never
+	// stored on the channel.
+	"auto_disabled_models": {},
 }
 
 func clearChannelReadOnlyFields(channel *PatchChannel, requestData map[string]any) {
@@ -112,6 +115,7 @@ func clearChannelReadOnlyFields(channel *PatchChannel, requestData map[string]an
 		channel.UsedQuota = 0
 	}
 	channel.ModelVendor = ""
+	channel.AutoDisabledModels = nil
 }
 
 // channelNonSensitiveFields lists routing / server-managed channel

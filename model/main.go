@@ -287,6 +287,8 @@ func migrateDB() error {
 		&User{},
 		&Tenant{},         // UNIFYAPI-BRAND: see model/tenant.go
 		&CustomerWallet{}, // UNIFYAPI-BRAND: see model/customer_wallet.go
+		// UNIFYAPI-FORK: see unifyapi_channel_model_disable.go.
+		&ChannelModelDisable{},
 
 		&CreditPool{},
 		&CreditPoolLot{},
@@ -395,6 +397,8 @@ func migrateDBFast() error {
 		{&User{}, "User"},
 		{&Tenant{}, "Tenant"},                 // UNIFYAPI-BRAND: see model/tenant.go
 		{&CustomerWallet{}, "CustomerWallet"}, // UNIFYAPI-BRAND: see model/customer_wallet.go
+		// UNIFYAPI-FORK: see unifyapi_channel_model_disable.go.
+		{&ChannelModelDisable{}, "ChannelModelDisable"},
 
 		{&PartnershipProgram{}, "PartnershipProgram"},
 		{&PartnershipCustomer{}, "PartnershipCustomer"},

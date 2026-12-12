@@ -5559,6 +5559,18 @@
     "Your price {{discount}} of list price": "Votre prix : {{discount}} du prix catalogue",
     "of list price": "du prix catalogue",
     "Newest": "Nouveau",
-    "Show less": "Afficher moins"
+    "Show less": "Afficher moins",
+    "{{count}} model(s) disabled": "{{count}} modèle(s) désactivé(s)",
+    "Disabled on this channel only": "Désactivé sur ce canal uniquement",
+    "Automatic disabling took these models off this channel after a model-level error. The channel and its other models keep serving.": "La désactivation automatique a retiré ces modèles de ce canal après une erreur propre au modèle. Le canal et ses autres modèles restent en service.",
+    "Re-enable": "Réactiver",
+    "Routes again at {{time}}": "Routé à nouveau à {{time}}",
+    "Reason: {{reason}}": "Raison : {{reason}}",
+    "Model re-enabled on this channel": "Modèle réactivé sur ce canal",
+    "Failed to re-enable the model": "Échec de la réactivation du modèle",
+    "Model disable duration (minutes)": "Durée de désactivation d'un modèle (minutes)",
+    "On a channel serving several models, a model-level error disables only that model for this long; then it routes again": "Sur un canal qui sert plusieurs modèles, une erreur propre au modèle ne désactive que ce modèle pendant cette durée, puis il est de nouveau routé",
+    "Model disable escalation window (minutes)": "Fenêtre d'escalade de désactivation des modèles (minutes)",
+    "If a second model on the same channel is disabled within this window, the whole channel is disabled instead": "Si un deuxième modèle du même canal est désactivé dans cette fenêtre, c'est le canal entier qui est désactivé"
   }
 }

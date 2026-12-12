@@ -65,6 +65,9 @@ const defaultModelSettings: ModelSettings = {
   'group_ratio_setting.group_special_usable_group': '{}',
   RetryTimes: 0,
   ChannelDisableThreshold: '',
+  // UNIFYAPI-FORK: model-level automatic disabling.
+  ChannelModelDisableMinutes: 30,
+  ChannelModelDisableEscalateMinutes: 10,
   AutomaticDisableChannelEnabled: false,
   AutomaticEnableChannelEnabled: false,
   AutomaticDisableKeywords: '',

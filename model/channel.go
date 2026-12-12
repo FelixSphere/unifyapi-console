@@ -68,6 +68,10 @@ type Channel struct {
 	// UNIFYAPI-FORK: the vendor of the channel's models, filled in for the
 	// admin channel list only (controller/channel.go). Never stored.
 	ModelVendor string `json:"model_vendor,omitempty" gorm:"-"`
+	// UNIFYAPI-FORK: models disabled alone on this channel until their
+	// expiry, filled in by the admin list and detail endpoints only. Never
+	// stored here; see unifyapi_channel_model_disable.go.
+	AutoDisabledModels []ChannelModelDisable `json:"auto_disabled_models,omitempty" gorm:"-"`
 }
 
 type ChannelInfo struct {
