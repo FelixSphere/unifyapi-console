@@ -797,3 +797,56 @@ UnifyAI), `model/log.go` (`other.token_vendor`), `router/api-router.go`,
 group picker shows only for admins or when there is a choice), key list
 (vendor column), `api.ts`, `types.ts`, `lib/api-key-form.ts`, the usage-log
 token cell and all seven locale files.
+
+### Channel settings per model (unreleased)
+
+Operator decision 2026-12-11: channels are merged into one per customer x
+supplier x model vendor ("Kingdee · Flatkey · Anthropic" holds every Claude
+model). Three per-channel settings can now be scoped to one model. A channel
+that uses none of them behaves exactly as before; the tests run the old and
+new paths on the same inputs.
+
+- **Rate limits.** `channels.settings.model_rate_limits`, e.g.
+  `{"model_rate_limits":{"claude-opus-4-1":{"rpm":60,"tpm":2000000}}}`, keyed
+  by the model name the client asks for (the name abilities store and
+  selection routes by, not the `model_mapping` target). A model with an entry
+  is counted in its own window (`chLimitModel:<rpm|tpm>:<channel>:<model>:<minute>`)
+  and limited by it alone; other models share `rate_limit_rpm`/`rate_limit_tpm`
+  and the channel's `chLimit:` keys as before. An entry with both numbers 0 is
+  ignored. `hard_rate_limit` applies to entries as well, even on a channel
+  with no channel-wide limit. The per-user allowance (`user_rate_limit`) stays
+  channel-wide. Code: `model/unifyapi_channel_model_rate_limit.go`.
+- **Upstream cost.** The `ChannelCostRatio` option accepts `"<channelId>:<model>"`
+  next to `"<channelId>"`, e.g. `{"412":0.7,"412:claude-opus-4-1":0.6}`; the
+  model key wins for that model (the logged model name, which is the
+  requested one). Reconcile, statements, alerts and the credit-pool drawdown
+  resolve it through `ratio_setting.GetChannelModelCostRatio`. Customer
+  billing still never reads it. Saving the upstream cost screen keeps model
+  keys it does not show; remove one by writing the option.
+- **Overrides.** No code change: `param_override` operations already take
+  `conditions`. Scope an operation to one model with
+  `{"path":"original_model","mode":"full","value":"<model>"}`. Use
+  `original_model`, not `model`: a condition path is read from the request
+  body first, and the body's `model` is the mapped name (or absent on
+  Gemini). Headers are scoped the same way with a `set_header` operation; the
+  plain `header_override` field has no conditions. Pinned by
+  `relay/common/unifyapi_model_scoped_override_test.go`.
+- **Vendor icon.** The admin channel list shows the models' vendor icon
+  (`service.ChannelModelVendor`, built on `service.ModelTokenVendor`); "mixed"
+  and unknown fall back to the API type's icon. `model.Channel.ModelVendor`
+  is `gorm:"-"`, filled by the list endpoints only.
+
+Touch points in upstream files, all marked `UNIFYAPI-FORK`:
+`model/channel_rate_limit.go` (refresh probes model windows),
+`model/channel_cache.go` and `model/unifyapi_channel_failover.go` (drops judged
+per model), `model/log.go` (tokens counted under the requested model),
+`model/channel.go` (`ModelVendor`), `service/channel_select.go`,
+`service/unifyapi_channel_admission.go`, `middleware/distributor.go` (admission
+per model), `relaykit/dto/channel_settings.go`,
+`setting/ratio_setting/unifyapi_channel_cost.go`, `service/statement.go`,
+`service/billing_session.go`, `service/funding_source.go`,
+`controller/reconcile.go`, `controller/channel.go`,
+`controller/channel_authz.go` (`model_vendor` is read-only), and in `web/`
+`features/channels/types.ts`, `lib/channel-utils.ts`,
+`components/channels-columns.tsx` and all seven locale files (one string).
+No schema change.
