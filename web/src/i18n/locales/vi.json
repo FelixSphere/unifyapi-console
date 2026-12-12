@@ -5538,6 +5538,24 @@
     "{{count}} alerts firing": "{{count}} cảnh báo đang kích hoạt",
     "{{count}} attempts in the window": "{{count}} lượt thử trong khoảng",
     "{{count}} retried away": "{{count}} lượt chuyển sang thử lại",
-    "{{count}} tokens per minute": "{{count}} token mỗi phút"
+    "{{count}} tokens per minute": "{{count}} token mỗi phút",
+    "All models": "Tất cả mô hình",
+    "{{vendor}} key": "Khóa {{vendor}}",
+    "Zhipu GLM": "Zhipu GLM",
+    "Moonshot Kimi": "Moonshot Kimi",
+    "Alibaba Qwen": "Alibaba Qwen",
+    "ByteDance Seed": "ByteDance Seed",
+    "Anthropic CVP": "Anthropic CVP",
+    "TypeSafe": "TypeSafe",
+    "Google": "Google",
+    "Choose the model vendor this API key is for": "Chọn nhà cung cấp mô hình cho khóa API này",
+    "No model vendor is available to your account yet.": "Tài khoản của bạn chưa có nhà cung cấp mô hình nào.",
+    "Your discount {{discount}}": "Chiết khấu của bạn {{discount}}",
+    "{{models}} and {{count}} more": "{{models}} và {{count}} mô hình khác",
+    "Calls every vendor. Internal use only.": "Gọi được mọi nhà cung cấp. Chỉ dùng nội bộ.",
+    "Model vendor": "Nhà cung cấp mô hình",
+    "This key can call only the models of the vendor you choose.": "Khóa này chỉ gọi được các mô hình của nhà cung cấp bạn chọn.",
+    "This key was created before vendor keys and calls all models until you choose a vendor.": "Khóa này được tạo trước khi có khóa theo nhà cung cấp và gọi được mọi mô hình cho đến khi bạn chọn nhà cung cấp.",
+    "Select models (empty for all of this vendor's models)": "Chọn mô hình (để trống để dùng mọi mô hình của nhà cung cấp này)"
   }
 }

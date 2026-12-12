@@ -23,12 +23,19 @@ import { parseQuotaFromDollars, quotaUnitsToDollars } from '@/lib/format'
 
 import { DEFAULT_GROUP } from '../constants'
 import type { ApiKey, ApiKeyFormData } from '../types'
+import { ALL_MODELS_VENDOR } from './unifyapi-vendors'
 
 // ============================================================================
 // Form Schema
 // ============================================================================
 
-export function getApiKeyFormSchema(t: TFunction, maxAutoGroups = 5) {
+// UNIFYAPI-FORK: requireVendor is set when creating a key and the server
+// offered vendors; the server refuses a key without one regardless.
+export function getApiKeyFormSchema(
+  t: TFunction,
+  maxAutoGroups = 5,
+  requireVendor = false
+) {
   const autoGroupLimit =
     Number.isInteger(maxAutoGroups) && maxAutoGroups > 0 ? maxAutoGroups : 5
 
@@ -45,8 +52,17 @@ export function getApiKeyFormSchema(t: TFunction, maxAutoGroups = 5) {
       auto_groups: z.array(z.string()),
       cross_group_retry: z.boolean().optional(),
       tokenCount: z.number().min(1).optional(),
+      vendor: z.string(),
     })
     .superRefine((data, ctx) => {
+      if (requireVendor && !data.vendor) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['vendor'],
+          message: t('Choose the model vendor this API key is for'),
+        })
+      }
+
       if (data.group === 'auto') {
         if (
           data.auto_groups_mode === 'custom' &&
@@ -115,6 +131,7 @@ export const API_KEY_FORM_DEFAULT_VALUES: ApiKeyFormValues = {
   auto_groups: [],
   cross_group_retry: true,
   tokenCount: 1,
+  vendor: '',
 }
 
 export function getApiKeyFormDefaultValues(
@@ -157,6 +174,11 @@ export function transformFormDataToPayload(
         ? data.auto_groups
         : [],
     cross_group_retry: data.group === 'auto' ? !!data.cross_group_retry : false,
+    // UNIFYAPI-FORK: an untouched empty vendor is left out, so editing a key
+    // made before vendor keys does not change what it can call.
+    ...(data.vendor
+      ? { vendor: data.vendor === ALL_MODELS_VENDOR ? '' : data.vendor }
+      : {}),
   }
 }
 
@@ -194,5 +216,6 @@ export function transformApiKeyToFormDefaults(
     auto_groups: autoGroups,
     cross_group_retry: !!apiKey.cross_group_retry,
     tokenCount: 1,
+    vendor: apiKey.vendor || '',
   }
 }

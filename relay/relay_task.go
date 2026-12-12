@@ -65,18 +65,24 @@ func ResolveOriginTask(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskErr
 	}
 
 	// 从原始任务推导模型名称
-	if info.OriginModelName == "" {
-		if originTask.Properties.OriginModelName != "" {
-			info.OriginModelName = originTask.Properties.OriginModelName
-		} else if originTask.Properties.UpstreamModelName != "" {
-			info.OriginModelName = originTask.Properties.UpstreamModelName
-		} else {
-			var taskData map[string]interface{}
-			_ = common.Unmarshal(originTask.Data, &taskData)
-			if m, ok := taskData["model"].(string); ok && m != "" {
-				info.OriginModelName = m
-			}
+	// UNIFYAPI-FORK: derived unconditionally so a vendor key is checked against
+	// the model the remix will actually run; Distribute saw no model.
+	originModelName := originTask.Properties.OriginModelName
+	if originModelName == "" {
+		originModelName = originTask.Properties.UpstreamModelName
+	}
+	if originModelName == "" {
+		var taskData map[string]interface{}
+		_ = common.Unmarshal(originTask.Data, &taskData)
+		if m, ok := taskData["model"].(string); ok {
+			originModelName = m
 		}
+	}
+	if refusal := service.TokenVendorRefusal(c, originModelName); refusal != "" {
+		return service.TaskErrorWrapperLocal(errors.New(refusal), "token_vendor_forbidden", http.StatusForbidden)
+	}
+	if info.OriginModelName == "" {
+		info.OriginModelName = originModelName
 	}
 
 	// 锁定到原始任务的渠道（重试时复用同一渠道，轮换 key）

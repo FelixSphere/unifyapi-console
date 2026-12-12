@@ -35,6 +35,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { tokenVendorKeyLabel } from '@/features/keys/lib/unifyapi-vendors'
 import { getUserAvatarFallback, getUserAvatarStyle } from '@/lib/avatar'
 import { formatBillingCurrencyFromUSD } from '@/lib/currency'
 import { formatLogQuota, formatTimestampToDate } from '@/lib/format'
@@ -573,6 +574,11 @@ export function useCommonLogsColumns(isAdmin: boolean): ColumnDef<UsageLog>[] {
               )}
             </Tooltip>
           </TooltipProvider>
+          {other?.token_vendor ? (
+            <span className='text-muted-foreground block max-w-full truncate text-xs leading-none'>
+              {tokenVendorKeyLabel(t, other.token_vendor)}
+            </span>
+          ) : null}
           {(group || groupRatio != null) && (
             <span className='block max-w-full truncate text-xs leading-none'>
               {group ? (

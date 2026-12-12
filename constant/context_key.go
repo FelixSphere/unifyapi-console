@@ -21,6 +21,9 @@ const (
 	ContextKeyTokenCrossGroupRetry   ContextKey = "token_cross_group_retry"
 	ContextKeyTokenAutoGroups        ContextKey = "token_auto_groups"
 
+	// UNIFYAPI-FORK: the key's model vendor, "" for an all-models key.
+	ContextKeyTokenVendor ContextKey = "token_vendor"
+
 	/* channel related keys */
 	ContextKeyChannelId                ContextKey = "channel_id"
 	ContextKeyChannelName              ContextKey = "channel_name"

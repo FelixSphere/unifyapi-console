@@ -34,6 +34,9 @@ func (input *tokenAutoGroupsInput) UnmarshalJSON(data []byte) error {
 type tokenRequest struct {
 	model.Token
 	AutoGroups tokenAutoGroupsInput `json:"auto_groups"`
+	// UNIFYAPI-FORK: shadows Token.Vendor so an update can tell "not sent"
+	// (keep) from "" (all models).
+	Vendor *string `json:"vendor"`
 }
 
 type tokenResponse struct {
@@ -333,6 +336,12 @@ func AddToken(c *gin.Context) {
 	if !ensureTokenGroupIsBillable(c, createUserGroup, token.Group) {
 		return
 	}
+	// UNIFYAPI-FORK: every key is bound to one vendor, except in
+	// service.TokenVendorExemptGroup.
+	vendor, ok := resolveTokenVendor(c, createUserGroup, true, "", request.Vendor)
+	if !ok {
+		return
+	}
 	if token.Group == "auto" {
 		if !setTokenAutoGroups(c, &token, request.AutoGroups.Groups) {
 			return
@@ -362,6 +371,7 @@ func AddToken(c *gin.Context) {
 		Group:              token.Group,
 		CrossGroupRetry:    token.CrossGroupRetry,
 		AutoGroups:         token.AutoGroups,
+		Vendor:             vendor, // UNIFYAPI-FORK
 	}
 	err = cleanToken.Insert()
 	if err != nil {
@@ -447,6 +457,12 @@ func UpdateToken(c *gin.Context) {
 		if !ensureTokenGroupIsBillable(c, updateUserGroup, token.Group) {
 			return
 		}
+		// UNIFYAPI-FORK: see resolveTokenVendor.
+		vendor, ok := resolveTokenVendor(c, updateUserGroup, false, cleanToken.Vendor, request.Vendor)
+		if !ok {
+			return
+		}
+		cleanToken.Vendor = vendor
 		cleanToken.Group = token.Group
 		cleanToken.CrossGroupRetry = token.CrossGroupRetry
 		if token.Group != "auto" {

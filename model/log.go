@@ -546,6 +546,14 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 		}
 		params.Group = customerGroup
 	}
+	// UNIFYAPI-FORK: which vendor the key was for, shown to the customer next
+	// to the key name in their usage log.
+	if tokenVendor := common.GetContextKeyString(c, constant.ContextKeyTokenVendor); tokenVendor != "" {
+		if params.Other == nil {
+			params.Other = map[string]interface{}{}
+		}
+		params.Other["token_vendor"] = tokenVendor
+	}
 	logger.LogInfo(c, fmt.Sprintf("record consume log: userId=%d, params=%s", userId, common.GetJsonString(params)))
 	username := c.GetString("username")
 	requestId := c.GetString(common.RequestIdKey)

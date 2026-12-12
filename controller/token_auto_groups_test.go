@@ -50,11 +50,14 @@ func setupTokenAutoGroupsControllerTest(t *testing.T) *model.User {
 		Status:   common.UserStatusEnabled,
 	}
 	require.NoError(t, db.Create(user).Error)
+	// Every customer key names a vendor since 2026-12-11.
+	routeForTokenVendorTest(t, db, "default", "gpt-4o")
 	return user
 }
 
 func baseAutoTokenRequest(name string) map[string]any {
 	return map[string]any{
+		"vendor":            "openai",
 		"name":              name,
 		"expired_time":      -1,
 		"remain_quota":      0,
