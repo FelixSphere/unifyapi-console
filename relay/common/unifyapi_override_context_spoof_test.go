@@ -110,3 +110,36 @@ func TestConditionPathRoot(t *testing.T) {
 	assert.Equal(t, "last_error", conditionPathRoot("last_error|@this"))
 	assert.Equal(t, "a.b", conditionPathRoot(`a\.b.c`))
 }
+
+// prune_objects conditions are read against each nested object, and a key
+// that happens to share a context key's name keeps that relative meaning.
+func TestPruneObjectsConditionsStayRelativeToTheObject(t *testing.T) {
+	input := []byte(`{"items":[
+		{"original_model":"drop-me","id":1},
+		{"original_model":"keep-me","id":2},
+		{"id":3}
+	]}`)
+	override := map[string]interface{}{"operations": []interface{}{map[string]interface{}{
+		"path": "items",
+		"mode": "prune_objects",
+		"value": map[string]interface{}{
+			"where": map[string]interface{}{"original_model": "drop-me"},
+		},
+	}}}
+	ctx := BuildParamOverrideContext(&RelayInfo{
+		OriginModelName: "claude-b",
+		ChannelMeta:     &ChannelMeta{UpstreamModelName: "claude-b"},
+	})
+	out, err := ApplyParamOverride(input, override, ctx)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"items":[{"original_model":"keep-me","id":2},{"id":3}]}`, string(out))
+
+	// The same where clause naming the request's own model: as before, an
+	// object without the key falls back to the context, which matches.
+	override["operations"].([]interface{})[0].(map[string]interface{})["value"] = map[string]interface{}{
+		"where": map[string]interface{}{"original_model": "claude-b"},
+	}
+	out, err = ApplyParamOverride(input, override, ctx)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"items":[{"original_model":"drop-me","id":1},{"original_model":"keep-me","id":2}]}`, string(out))
+}

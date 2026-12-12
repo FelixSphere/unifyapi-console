@@ -510,12 +510,21 @@ func tryParseOperations(paramOverride map[string]interface{}) ([]ParamOperation,
 }
 
 func checkConditions(data []byte, contextJSON string, conditions []ConditionOperation, logic string) (bool, error) {
+	return checkConditionsScoped(data, contextJSON, conditions, logic, false)
+}
+
+// UNIFYAPI-FORK: requestLevel is true only for an operation's own conditions,
+// which are read against the request body; there server-derived keys come
+// from the context alone (see unifyapi_override_context_keys.go).
+// prune_objects conditions are read against each nested object and keep
+// their old meaning.
+func checkConditionsScoped(data []byte, contextJSON string, conditions []ConditionOperation, logic string, requestLevel bool) (bool, error) {
 	if len(conditions) == 0 {
 		return true, nil // 没有条件，直接通过
 	}
 	results := make([]bool, len(conditions))
 	for i, condition := range conditions {
-		result, err := checkSingleCondition(data, contextJSON, condition)
+		result, err := checkSingleCondition(data, contextJSON, condition, requestLevel)
 		if err != nil {
 			return false, err
 		}
@@ -528,13 +537,13 @@ func checkConditions(data []byte, contextJSON string, conditions []ConditionOper
 	return lo.SomeBy(results, func(item bool) bool { return item }), nil
 }
 
-func checkSingleCondition(data []byte, contextJSON string, condition ConditionOperation) (bool, error) {
+func checkSingleCondition(data []byte, contextJSON string, condition ConditionOperation, requestLevel bool) (bool, error) {
 	// 处理负数索引
 	path := processNegativeIndex(data, condition.Path)
 	var value gjson.Result
 	// UNIFYAPI-FORK: server-derived keys are never read from the body; see
 	// unifyapi_override_context_keys.go.
-	if isServerContextConditionPath(condition.Path) {
+	if requestLevel && isServerContextConditionPath(condition.Path) {
 		if contextJSON != "" {
 			value = gjson.Get(contextJSON, condition.Path)
 		}
@@ -742,7 +751,7 @@ func applyOperations(jsonData []byte, operations []ParamOperation, conditionCont
 	result := jsonData
 	for _, op := range operations {
 		// 检查条件是否满足
-		ok, err := checkConditions(result, contextJSON, op.Conditions, op.Logic)
+		ok, err := checkConditionsScoped(result, contextJSON, op.Conditions, op.Logic, true)
 		if err != nil {
 			return nil, err
 		}

@@ -11,8 +11,9 @@ package common
 import "strings"
 
 // serverContextConditionKeys are the top-level keys BuildParamOverrideContext
-// fills from server-side request state. A condition whose path starts with one
-// of them is answered from that context only, never from the request body:
+// fills from server-side request state. A request-level condition (an
+// operation's own conditions, read against the request body) whose path starts
+// with one of them is answered from that context only, never from the body:
 // upstream read the body first, so a client that sent its own
 // "original_model" (or "is_channel_test", "last_error", ...) decided whether a
 // per-model override applied. Channels merged per vendor scope their
@@ -20,7 +21,9 @@ import "strings"
 //
 // "model" is deliberately absent: it is a real body field, the relay writes
 // the upstream name into it before overrides run, and existing overrides
-// match on it in the body. Paths outside this list behave exactly as before.
+// match on it in the body. Paths outside this list behave exactly as before,
+// and so do prune_objects conditions, whose paths are relative to each nested
+// object.
 var serverContextConditionKeys = map[string]struct{}{
 	"original_model":                   {},
 	"upstream_model":                   {},
