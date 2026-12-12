@@ -26,6 +26,7 @@ import type {
   SearchApiKeysParams,
   ApiKeyFormData,
   TokenAutoGroupsConfig,
+  TokenVendorList,
 } from './types'
 
 // ============================================================================
@@ -66,6 +67,14 @@ export async function getTokenAutoGroups(): Promise<
   ApiResponse<TokenAutoGroupsConfig>
 > {
   const res = await api.get('/api/token/auto-groups')
+  return res.data
+}
+
+// UNIFYAPI-FORK: the vendors this login may bind a key to, with its discount.
+export async function getTokenVendors(): Promise<
+  ApiResponse<TokenVendorList>
+> {
+  const res = await api.get('/api/user/self/vendors')
   return res.data
 }
 

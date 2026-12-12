@@ -744,3 +744,44 @@ files, all marked `UNIFYAPI-FORK`: `main.go` (migration, start),
 `router/api-router.go` (routes, RootAuth), `model/option.go` (save-time check
 of the rules), `web/src/hooks/use-sidebar-data.ts` (sidebar entry,
 `SUPER_ADMIN`); `web/src/routeTree.gen.ts` is regenerated.
+
+### Vendor-scoped API keys (unreleased)
+
+Operator decision 2026-12-11: every API key a customer creates is bound to one
+model vendor ("GLM key") and may call only that vendor's models; the customer
+picks the vendor when creating the key and sees their own discount for it.
+Billing is unchanged. The one exception is the group named by
+`service.TokenVendorExemptGroup` (`UnifyAI`, our own staff and automation),
+which may still create an all-models key.
+
+- `tokens.vendor` (varchar(64), default `''`) is added by AutoMigrate. A key
+  with no vendor (every key made before this, and UnifyAI's all-models keys)
+  keeps calling every model; migrating old keys is a separate operator step.
+- A model's vendor is derived on every request, never stored:
+  `service.ModelTokenVendor` puts names containing `mythos` or `-cvp` in their
+  own vendor, **Anthropic CVP**, then uses the catalogue `Vendor`, then the
+  model family prefix. A model none of these place is callable by no vendor
+  key.
+- `GET /api/user/self/vendors` lists the vendors whose models the login's group
+  can route (enabled abilities, priced models) with the discount per vendor:
+  `GroupModelDiscount[group][model]` when set, else the group ratio, as one
+  ratio plus the models that differ. A vendor nobody in the group can route is
+  not listed, which is what keeps Anthropic CVP private.
+  `TestVendorBadgeEqualsTheLoggedGroupRatio` pins the badge to the
+  `group_ratio` the usage log records.
+
+New files: `service/unifyapi_token_vendor.go`,
+`controller/unifyapi_token_vendor.go`, and in `web/`
+`features/keys/lib/unifyapi-vendors.ts` and
+`features/keys/components/unifyapi-vendor-picker.tsx`. Touch points in
+upstream files, all marked `UNIFYAPI-FORK`: `model/token.go` (column, Update),
+`constant/context_key.go`, `middleware/auth.go` (context),
+`middleware/distributor.go` (the 403 naming the key's vendor),
+`controller/model.go` (`/v1/models` lists the key's vendor only),
+`controller/token.go` (create requires a routable vendor outside UnifyAI;
+update keeps the vendor when none is sent and refuses clearing it outside
+UnifyAI), `model/log.go` (`other.token_vendor`), `router/api-router.go`,
+`i18n/` (three messages), and in `web/` the key drawer (vendor picker; the
+group picker shows only for admins or when there is a choice), key list
+(vendor column), `api.ts`, `types.ts`, `lib/api-key-form.ts`, the usage-log
+token cell and all seven locale files.

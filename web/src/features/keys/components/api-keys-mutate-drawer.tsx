@@ -62,6 +62,7 @@ import {
 } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { useIsAdmin } from '@/hooks/use-admin'
 import { useStatus } from '@/hooks/use-status'
 import { getUserModels, getUserGroups } from '@/lib/api'
 import { getCurrencyDisplay, getCurrencyLabel } from '@/lib/currency'
@@ -72,6 +73,7 @@ import {
   updateApiKey,
   getApiKey,
   getTokenAutoGroups,
+  getTokenVendors,
 } from '../api'
 import { ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
 import {
@@ -80,6 +82,7 @@ import {
   getApiKeyFormDefaultValues,
   transformFormDataToPayload,
   transformApiKeyToFormDefaults,
+  ALL_MODELS_VENDOR,
 } from '../lib'
 import type { ApiKey } from '../types'
 import {
@@ -88,6 +91,7 @@ import {
 } from './api-key-group-combobox'
 import { useApiKeys } from './api-keys-provider'
 import { AutoGroupOrderEditor } from './auto-group-order-editor'
+import { VendorPicker } from './unifyapi-vendor-picker'
 
 type ApiKeyMutateDrawerProps = {
   open: boolean
@@ -111,6 +115,7 @@ export function ApiKeysMutateDrawer({
     null
   )
   const defaultUseAutoGroup = status?.default_use_auto_group === true
+  const isAdmin = useIsAdmin()
 
   // Fetch models
   const { data: modelsData } = useQuery({
@@ -154,6 +159,16 @@ export function ApiKeysMutateDrawer({
     staleTime: 0,
   })
 
+  // UNIFYAPI-FORK: every customer key is bound to one model vendor.
+  const { data: vendorsData } = useQuery({
+    queryKey: ['token-vendors'],
+    queryFn: getTokenVendors,
+    enabled: open,
+    staleTime: 0,
+  })
+  const vendors = vendorsData?.data?.vendors ?? []
+  const allModelsAllowed = vendorsData?.data?.all_models_allowed === true
+
   const models = modelsData?.data || []
   const groups = useMemo<ApiKeyGroupOption[]>(
     () =>
@@ -188,9 +203,10 @@ export function ApiKeysMutateDrawer({
     Number(autoGroupsData?.data?.max_count) > 0
       ? Number(autoGroupsData?.data?.max_count)
       : 5
+  const requireVendor = !isUpdate && (vendors.length > 0 || allModelsAllowed)
   const schema = useMemo(
-    () => getApiKeyFormSchema(t, maxAutoGroups),
-    [t, maxAutoGroups]
+    () => getApiKeyFormSchema(t, maxAutoGroups, requireVendor),
+    [t, maxAutoGroups, requireVendor]
   )
 
   const form = useForm<ApiKeyFormValues>({
@@ -258,6 +274,14 @@ export function ApiKeysMutateDrawer({
     isUpdate && currentRow ? `update:${currentRow.id}` : 'create'
   const isFormInitialized = initializedTarget === formTarget
   const selectedGroup = form.watch('group')
+  const selectedVendor = form.watch('vendor')
+  const selectedVendorModels = vendors.find(
+    (vendor) => vendor.id === selectedVendor
+  )?.models
+  const modelLimitOptions = selectedVendorModels ?? models
+  // UNIFYAPI-FORK: a customer is billed under their own group, so the group
+  // picker is only shown when there is something to choose.
+  const showGroupPicker = isAdmin || groups.length > 1
 
   // Correct group after groups load: if the form value is not in available groups, fall back
   useEffect(() => {
@@ -414,6 +438,46 @@ export function ApiKeysMutateDrawer({
 
               <FormField
                 control={form.control}
+                name='vendor'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Model vendor')}</FormLabel>
+                    <FormDescription>
+                      {t(
+                        'This key can call only the models of the vendor you choose.'
+                      )}
+                    </FormDescription>
+                    <FormControl>
+                      <VendorPicker
+                        vendors={vendors}
+                        allModelsAllowed={allModelsAllowed}
+                        value={
+                          field.value ||
+                          (isUpdate && allModelsAllowed ? ALL_MODELS_VENDOR : '')
+                        }
+                        onValueChange={(vendor) => {
+                          field.onChange(vendor)
+                          form.setValue('model_limits', [], {
+                            shouldDirty: true,
+                          })
+                        }}
+                      />
+                    </FormControl>
+                    {isUpdate && !field.value && !allModelsAllowed && (
+                      <FormDescription>
+                        {t(
+                          'This key was created before vendor keys and calls all models until you choose a vendor.'
+                        )}
+                      </FormDescription>
+                    )}
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              {showGroupPicker && (
+              <FormField
+                control={form.control}
                 name='group'
                 render={({ field }) => (
                   <FormItem>
@@ -441,6 +505,7 @@ export function ApiKeysMutateDrawer({
                   </FormItem>
                 )}
               />
+              )}
 
               {selectedGroup === 'auto' && (
                 <FormField
@@ -698,15 +763,19 @@ export function ApiKeysMutateDrawer({
                           <FormLabel>{t('Model Limits')}</FormLabel>
                           <FormControl>
                             <MultiSelect
-                              options={models.map((m) => ({
+                              options={modelLimitOptions.map((m) => ({
                                 label: m,
                                 value: m,
                               }))}
                               selected={field.value}
                               onChange={field.onChange}
-                              placeholder={t(
-                                'Select models (empty for allow all)'
-                              )}
+                              placeholder={
+                                selectedVendorModels
+                                  ? t(
+                                      "Select models (empty for all of this vendor's models)"
+                                    )
+                                  : t('Select models (empty for allow all)')
+                              }
                             />
                           </FormControl>
                           <FormDescription>

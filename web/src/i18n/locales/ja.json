@@ -5538,6 +5538,24 @@
     "{{count}} alerts firing": "{{count}} 件のアラートが発報中",
     "{{count}} attempts in the window": "期間内の試行 {{count}} 回",
     "{{count}} retried away": "{{count}} 回は再試行へ",
-    "{{count}} tokens per minute": "1 分あたり {{count}} トークン"
+    "{{count}} tokens per minute": "1 分あたり {{count}} トークン",
+    "All models": "すべてのモデル",
+    "{{vendor}} key": "{{vendor}} キー",
+    "Zhipu GLM": "Zhipu GLM",
+    "Moonshot Kimi": "Moonshot Kimi",
+    "Alibaba Qwen": "Alibaba Qwen",
+    "ByteDance Seed": "ByteDance Seed",
+    "Anthropic CVP": "Anthropic CVP",
+    "TypeSafe": "TypeSafe",
+    "Google": "Google",
+    "Choose the model vendor this API key is for": "この API キーのモデルベンダーを選択してください",
+    "No model vendor is available to your account yet.": "このアカウントで利用できるモデルベンダーはまだありません。",
+    "Your discount {{discount}}": "あなたの割引 {{discount}}",
+    "{{models}} and {{count}} more": "{{models}} ほか {{count}} 件",
+    "Calls every vendor. Internal use only.": "すべてのベンダーを呼び出せます。社内専用です。",
+    "Model vendor": "モデルベンダー",
+    "This key can call only the models of the vendor you choose.": "このキーは選択したベンダーのモデルのみ呼び出せます。",
+    "This key was created before vendor keys and calls all models until you choose a vendor.": "このキーはベンダーキー導入前に作成されたため、ベンダーを選択するまですべてのモデルを呼び出せます。",
+    "Select models (empty for all of this vendor's models)": "モデルを選択（空欄でこのベンダーの全モデル）"
   }
 }

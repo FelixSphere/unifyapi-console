@@ -36,6 +36,7 @@ import { formatQuota } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 import { API_KEY_STATUSES } from '../constants'
+import { tokenVendorKeyLabel } from '../lib/unifyapi-vendors'
 import type { ApiKey } from '../types'
 import { ApiKeyGroupCell } from './api-key-group-cell'
 import { ApiKeyTimestampCell } from './api-key-timestamp-cell'
@@ -189,6 +190,22 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
         )
       },
       size: 170,
+    },
+    // UNIFYAPI-FORK: which vendor the key is for ("GLM key").
+    {
+      id: 'vendor',
+      accessorKey: 'vendor',
+      header: t('Model vendor'),
+      cell: ({ row }) => (
+        <StatusBadge
+          label={tokenVendorKeyLabel(t, row.original.vendor)}
+          size='sm'
+          showDot={false}
+          copyable={false}
+        />
+      ),
+      enableSorting: false,
+      size: 150,
     },
     {
       accessorKey: 'group',

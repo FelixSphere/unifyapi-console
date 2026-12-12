@@ -5542,6 +5542,24 @@
     "{{count}} alerts firing": "{{count}} 則告警觸發中",
     "{{count}} attempts in the window": "時間範圍內 {{count}} 次嘗試",
     "{{count}} retried away": "{{count}} 次轉為重試",
-    "{{count}} tokens per minute": "每分鐘 {{count}} 個 Token"
+    "{{count}} tokens per minute": "每分鐘 {{count}} 個 Token",
+    "All models": "全部模型",
+    "{{vendor}} key": "{{vendor}} 廠商 Key",
+    "Zhipu GLM": "智譜 GLM",
+    "Moonshot Kimi": "月之暗面 Kimi",
+    "Alibaba Qwen": "阿里通義千問 Qwen",
+    "ByteDance Seed": "字節跳動 Seed",
+    "Anthropic CVP": "Anthropic CVP",
+    "TypeSafe": "TypeSafe",
+    "Google": "Google",
+    "Choose the model vendor this API key is for": "請選擇此 API Key 所屬的模型廠商",
+    "No model vendor is available to your account yet.": "您的帳戶暫時沒有可用的模型廠商。",
+    "Your discount {{discount}}": "您的折扣 {{discount}}",
+    "{{models}} and {{count}} more": "{{models}} 等另外 {{count}} 個",
+    "Calls every vendor. Internal use only.": "可呼叫所有廠商的模型，僅限內部使用。",
+    "Model vendor": "模型廠商",
+    "This key can call only the models of the vendor you choose.": "此 Key 只能呼叫所選廠商的模型。",
+    "This key was created before vendor keys and calls all models until you choose a vendor.": "此 Key 建立於廠商 Key 之前，在您選擇廠商之前可呼叫所有模型。",
+    "Select models (empty for all of this vendor's models)": "選擇模型（留空則為該廠商的全部模型）"
   }
 }

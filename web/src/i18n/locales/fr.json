@@ -5538,6 +5538,24 @@
     "{{count}} alerts firing": "{{count}} alertes actives",
     "{{count}} attempts in the window": "{{count}} tentatives sur la période",
     "{{count}} retried away": "{{count}} relancées ailleurs",
-    "{{count}} tokens per minute": "{{count}} tokens par minute"
+    "{{count}} tokens per minute": "{{count}} tokens par minute",
+    "All models": "Tous les modèles",
+    "{{vendor}} key": "Clé {{vendor}}",
+    "Zhipu GLM": "Zhipu GLM",
+    "Moonshot Kimi": "Moonshot Kimi",
+    "Alibaba Qwen": "Alibaba Qwen",
+    "ByteDance Seed": "ByteDance Seed",
+    "Anthropic CVP": "Anthropic CVP",
+    "TypeSafe": "TypeSafe",
+    "Google": "Google",
+    "Choose the model vendor this API key is for": "Choisissez le fournisseur de modèles de cette clé API",
+    "No model vendor is available to your account yet.": "Aucun fournisseur de modèles n'est encore disponible pour votre compte.",
+    "Your discount {{discount}}": "Votre remise {{discount}}",
+    "{{models}} and {{count}} more": "{{models}} et {{count}} de plus",
+    "Calls every vendor. Internal use only.": "Appelle tous les fournisseurs. Usage interne uniquement.",
+    "Model vendor": "Fournisseur de modèles",
+    "This key can call only the models of the vendor you choose.": "Cette clé ne peut appeler que les modèles du fournisseur choisi.",
+    "This key was created before vendor keys and calls all models until you choose a vendor.": "Cette clé a été créée avant les clés par fournisseur et appelle tous les modèles jusqu'à ce que vous choisissiez un fournisseur.",
+    "Select models (empty for all of this vendor's models)": "Sélectionnez des modèles (vide pour tous les modèles de ce fournisseur)"
   }
 }
