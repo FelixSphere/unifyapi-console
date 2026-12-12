@@ -5550,12 +5550,14 @@
     "Google": "Google",
     "Choose the model vendor this API key is for": "Выберите поставщика моделей для этого API-ключа",
     "No model vendor is available to your account yet.": "Для вашего аккаунта пока нет доступных поставщиков моделей.",
-    "Your discount {{discount}}": "Ваша скидка {{discount}}",
-    "{{models}} and {{count}} more": "{{models}} и ещё {{count}}",
     "Calls every vendor. Internal use only.": "Вызывает модели всех поставщиков. Только для внутреннего использования.",
     "Model vendor": "Поставщик моделей",
     "This key can call only the models of the vendor you choose.": "Этот ключ может вызывать только модели выбранного поставщика.",
     "This key was created before vendor keys and calls all models until you choose a vendor.": "Этот ключ создан до появления ключей поставщиков и вызывает все модели, пока вы не выберете поставщика.",
-    "Select models (empty for all of this vendor's models)": "Выберите модели (пусто — все модели этого поставщика)"
+    "Select models (empty for all of this vendor's models)": "Выберите модели (пусто — все модели этого поставщика)",
+    "Your price {{discount}} of list price": "Ваша цена: {{discount}} от прейскурантной",
+    "of list price": "от прейскуранта",
+    "Newest": "Новейшая",
+    "Show less": "Свернуть"
   }
 }

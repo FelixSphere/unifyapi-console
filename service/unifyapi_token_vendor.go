@@ -304,7 +304,7 @@ func VendorOffersFor(userGroup string, routableModels []string) []VendorOffer {
 		if len(models) == 0 {
 			continue
 		}
-		sort.Strings(models)
+		SortModelsNewestFirst(models)
 		ratios := make(map[string]float64, len(models))
 		for _, model := range models {
 			ratios[model] = CustomerGroupRatio(userGroup, userGroup, model)

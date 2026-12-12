@@ -47,6 +47,7 @@ import {
   UnlimitedQuotaBadge,
 } from './api-keys-cells'
 import { DataTableRowActions } from './data-table-row-actions'
+import { TokenVendorIcon } from './unifyapi-vendor-icon'
 
 function getQuotaProgressColor(percentage: number): string {
   if (percentage <= 10) return '[&_[data-slot=progress-indicator]]:bg-rose-500'
@@ -197,12 +198,21 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
       accessorKey: 'vendor',
       header: t('Model vendor'),
       cell: ({ row }) => (
-        <StatusBadge
-          label={tokenVendorKeyLabel(t, row.original.vendor)}
-          size='sm'
-          showDot={false}
-          copyable={false}
-        />
+        <span className='flex min-w-0 items-center gap-1.5'>
+          {row.original.vendor && (
+            <TokenVendorIcon
+              vendorId={row.original.vendor}
+              size={12}
+              className='rounded'
+            />
+          )}
+          <StatusBadge
+            label={tokenVendorKeyLabel(t, row.original.vendor)}
+            size='sm'
+            showDot={false}
+            copyable={false}
+          />
+        </span>
       ),
       enableSorting: false,
       size: 150,

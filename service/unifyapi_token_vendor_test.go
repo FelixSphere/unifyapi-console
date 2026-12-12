@@ -144,7 +144,7 @@ func TestVendorOffersShowTheCustomersOwnDiscount(t *testing.T) {
 	kingdee := offerById(VendorOffersFor("Kingdee", routable))
 	assert.Equal(t, VendorDiscount{Ratio: 0.88}, kingdee["zai"].Discount)
 	assert.Equal(t, VendorDiscount{Ratio: 0.85, Exceptions: []VendorModelRatio{{Model: "grok-4.7", Ratio: 0.9}}}, kingdee["xai"].Discount)
-	assert.Equal(t, []string{"grok-4.6", "grok-4.7"}, kingdee["xai"].Models)
+	assert.Equal(t, []string{"grok-4.7", "grok-4.6"}, kingdee["xai"].Models, "newest first")
 
 	plain := offerById(VendorOffersFor("default", routable))
 	for _, id := range []string{"zai", "xai", "openai", "anthropic"} {

@@ -5554,12 +5554,14 @@
     "Google": "Google",
     "Choose the model vendor this API key is for": "請選擇此 API Key 所屬的模型廠商",
     "No model vendor is available to your account yet.": "您的帳戶暫時沒有可用的模型廠商。",
-    "Your discount {{discount}}": "您的折扣 {{discount}}",
-    "{{models}} and {{count}} more": "{{models}} 等另外 {{count}} 個",
     "Calls every vendor. Internal use only.": "可呼叫所有廠商的模型，僅限內部使用。",
     "Model vendor": "模型廠商",
     "This key can call only the models of the vendor you choose.": "此 Key 只能呼叫所選廠商的模型。",
     "This key was created before vendor keys and calls all models until you choose a vendor.": "此 Key 建立於廠商 Key 之前，在您選擇廠商之前可呼叫所有模型。",
-    "Select models (empty for all of this vendor's models)": "選擇模型（留空則為該廠商的全部模型）"
+    "Select models (empty for all of this vendor's models)": "選擇模型（留空則為該廠商的全部模型）",
+    "Your price {{discount}} of list price": "您的價格為標價的 {{discount}}",
+    "of list price": "標價倍率",
+    "Newest": "最新",
+    "Show less": "收起"
   }
 }
