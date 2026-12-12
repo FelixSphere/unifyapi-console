@@ -752,7 +752,9 @@ model vendor ("GLM key") and may call only that vendor's models; the customer
 picks the vendor when creating the key and sees their own discount for it.
 Billing is unchanged. The one exception is the group named by
 `service.TokenVendorExemptGroup` (`UnifyAI`, our own staff and automation),
-which may still create an all-models key.
+and admin or root logins in any group (production's root is in `Vip User`),
+may still create an all-models key; `service.MayCreateAllModelsKey` is the
+one predicate.
 
 - `tokens.vendor` (varchar(64), default `''`) is added by AutoMigrate. A key
   with no vendor (every key made before this, and UnifyAI's all-models keys)
@@ -777,6 +779,8 @@ New files: `service/unifyapi_token_vendor.go`,
 upstream files, all marked `UNIFYAPI-FORK`: `model/token.go` (column, Update),
 `constant/context_key.go`, `middleware/auth.go` (context),
 `middleware/distributor.go` (the 403 naming the key's vendor),
+`relay/relay_task.go` (a video remix names no model, so the stored task's
+model is checked against the key's vendor),
 `controller/model.go` (`/v1/models` lists the key's vendor only),
 `controller/token.go` (create requires a routable vendor outside UnifyAI;
 update keeps the vendor when none is sent and refuses clearing it outside
