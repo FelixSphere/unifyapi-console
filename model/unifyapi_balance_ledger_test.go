@@ -584,3 +584,40 @@ func TestLedgerExpectationAddsOnlyTheTailUnderTheLock(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, full.Expected, direct.Expected)
 }
+
+// The ledger's savepoint spans its own statement only: after a ledger write,
+// successful or failed, no savepoint of the ledger is left open (rolling back
+// to it is "no such savepoint"), so the customer's later statements are not
+// inside the ledger's subtransaction.
+func TestTheLedgerSavepointIsReleasedAfterEachStatement(t *testing.T) {
+	for _, failing := range []bool{false, true} {
+		t.Run(fmt.Sprintf("failing=%v", failing), func(t *testing.T) {
+			ledgerTestDB(t, true)
+			ledgerSavepointOnSQLite = true
+			t.Cleanup(func() { ledgerSavepointOnSQLite = false })
+			tenant := &Tenant{Name: "w", Slug: "w", Status: TenantStatusEnabled, Quota: 500}
+			require.NoError(t, DB.Create(tenant).Error)
+			member := &User{Username: "m", Password: "x", Status: common.UserStatusEnabled, TenantId: tenant.Id, AffCode: "m"}
+			require.NoError(t, DB.Create(member).Error)
+			if failing {
+				require.NoError(t, DB.Migrator().DropTable(&BalanceLedgerEntry{}))
+			}
+
+			require.NoError(t, DB.Transaction(func(tx *gorm.DB) error {
+				ltx := WithLedger(tx, LedgerFor(LedgerReasonAdminAdjust, "top_up", "x"))
+				if _, err := IncreaseUserQuotaWithTx(ltx, member.Id, 10); err != nil {
+					return err
+				}
+				if _, err := setBillingQuotaWithTx(ltx, member.Id, 700); err != nil {
+					return err
+				}
+				assert.Error(t, tx.Exec("ROLLBACK TO SAVEPOINT balance_ledger").Error, "no ledger savepoint may still be open")
+				return tx.Model(&Tenant{}).Where("id = ?", tenant.Id).Update("name", "after the ledger").Error
+			}))
+			var stored Tenant
+			require.NoError(t, DB.First(&stored, tenant.Id).Error)
+			assert.Equal(t, 700, stored.Quota)
+			assert.Equal(t, "after the ledger", stored.Name)
+		})
+	}
+}

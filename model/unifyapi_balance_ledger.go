@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -123,7 +124,43 @@ func (BalanceLedgerEntry) TableName() string { return "balance_ledger" }
 // MigrateBalanceLedger creates the table. Run on every boot whether or not the
 // switch is on, so no environment is missing it the day it is switched on.
 func MigrateBalanceLedger() error {
+	if err := dropBalanceLedgerIndexesWithStaleColumns(); err != nil {
+		return err
+	}
 	return DB.AutoMigrate(&BalanceLedgerEntry{})
+}
+
+// balanceLedgerIndexColumns are the indexes whose column list changed while
+// this table was unreleased. AutoMigrate creates a missing index but never
+// alters one that exists under the same name, so an index built by an earlier
+// build would keep its old columns; it is dropped here and recreated. Where
+// the driver cannot list indexes (the SQLite driver used here) nothing is
+// dropped.
+var balanceLedgerIndexColumns = map[string][]string{
+	"idx_balance_ledger_account": {"account_kind", "account_id", "id"},
+	"idx_balance_ledger_base":    {"account_kind", "account_id", "reason", "id"},
+}
+
+func dropBalanceLedgerIndexesWithStaleColumns() error {
+	migrator := DB.Migrator()
+	if !migrator.HasTable(&BalanceLedgerEntry{}) {
+		return nil
+	}
+	indexes, err := migrator.GetIndexes(&BalanceLedgerEntry{})
+	if err != nil {
+		return nil
+	}
+	for _, index := range indexes {
+		want, ok := balanceLedgerIndexColumns[index.Name()]
+		if !ok || slices.Equal(index.Columns(), want) {
+			continue
+		}
+		common.SysLog(fmt.Sprintf("balance ledger: index %s has columns %v, recreating with %v", index.Name(), index.Columns(), want))
+		if err := migrator.DropIndex(&BalanceLedgerEntry{}, index.Name()); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // LedgerMeta says why a balance moved and what to join it to.
@@ -299,22 +336,33 @@ func recordBillingEntityChange(tx *gorm.DB, entity BillingEntity, delta int64, r
 	recordLedger(tx, LedgerAccountUser, entity.UserId, delta, balanceAfter)
 }
 
-// withLedgerSavepoint runs a ledger-only statement inside the customer's
-// transaction without being able to end it. On PostgreSQL a failed statement
-// aborts the whole transaction, and on MySQL a statement can fail in ways
-// (lock wait timeout, a cancelled query) that the customer's statements did
-// not; both get SAVEPOINT / ROLLBACK TO SAVEPOINT around every ledger
-// statement, so its failure is undone alone. SQLite rolls back only the
-// failed statement and needs none. Outside a transaction there is nothing to
-// protect. The one failure a savepoint cannot contain is an InnoDB deadlock,
-// which rolls back the whole transaction; the ledger's lock reads take the
-// lock the customer's own UPDATE takes next, and its inserts take no lock
-// another customer write waits on, so it adds no deadlock the customer's
-// statements could not already meet.
 // ledgerSavepointOnSQLite lets the tests, which run on SQLite, take the
 // savepoint path PostgreSQL and MySQL take.
 var ledgerSavepointOnSQLite = false
 
+// withLedgerSavepoint runs one ledger-only statement inside the customer's
+// transaction without being able to end it. On PostgreSQL a failed statement
+// aborts the whole transaction, and on MySQL a statement can fail in ways
+// (lock wait timeout, a cancelled query) that the customer's statements did
+// not; both get a savepoint around every ledger statement, so its failure is
+// undone alone. SQLite rolls back only the failed statement and needs none.
+// Outside a transaction there is nothing to protect.
+//
+// The savepoint spans the ledger statement and nothing else: it is released
+// as soon as the statement succeeds, and after a failure it is rolled back to
+// and then released. Unreleased, each ledger write would leave one more
+// savepoint open, and every later statement of the customer's transaction
+// would run inside the ledger's subtransaction; on PostgreSQL each open
+// savepoint is a subtransaction the server tracks until commit (more than 64
+// in one transaction overflow the per-backend subtransaction cache). RELEASE
+// keeps the depth at zero between ledger statements; it is one extra round
+// trip per ledger statement on PostgreSQL and MySQL.
+//
+// The one failure a savepoint cannot contain is an InnoDB deadlock, which
+// rolls back the whole transaction; the ledger's lock reads take the lock the
+// customer's own UPDATE takes next, and its inserts take no lock another
+// customer write waits on, so it adds no deadlock the customer's statements
+// could not already meet.
 func withLedgerSavepoint(tx *gorm.DB, fn func(db *gorm.DB) error) error {
 	db := tx.Session(&gorm.Session{NewDB: true, SkipDefaultTransaction: true, SkipHooks: true})
 	if !inTransaction(tx) || (common.UsingMainDatabase(common.DatabaseTypeSQLite) && !ledgerSavepointOnSQLite) {
@@ -323,13 +371,20 @@ func withLedgerSavepoint(tx *gorm.DB, fn func(db *gorm.DB) error) error {
 	if err := db.SavePoint("balance_ledger").Error; err != nil {
 		return err
 	}
-	if err := fn(db); err != nil {
+	err := fn(db)
+	if err != nil {
 		if rbErr := db.RollbackTo("balance_ledger").Error; rbErr != nil {
 			common.SysError("balance ledger: rollback to savepoint failed: " + rbErr.Error())
+			return err
 		}
-		return err
 	}
-	return nil
+	if relErr := db.Exec("RELEASE SAVEPOINT balance_ledger").Error; relErr != nil {
+		common.SysError("balance ledger: release savepoint failed: " + relErr.Error())
+		if err == nil {
+			err = relErr
+		}
+	}
+	return err
 }
 
 func insertLedgerEntries(tx *gorm.DB, entries []BalanceLedgerEntry) {
