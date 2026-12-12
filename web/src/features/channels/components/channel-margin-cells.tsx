@@ -150,6 +150,7 @@ function MarginBreakdownRow(props: { row: ChannelMarginRow }) {
 /**
  * Wraps a cell so hovering or clicking it shows the per model x group rows.
  */
+// The formatted value may wrap onto a second line rather than be cut off.
 function MarginPopover(props: { children: ReactNode; content: ReactNode }) {
   return (
     <Popover>
@@ -159,7 +160,7 @@ function MarginPopover(props: { children: ReactNode; content: ReactNode }) {
         render={
           <button
             type='button'
-            className='hover:bg-muted/60 -mx-1 max-w-full truncate rounded px-1 text-left'
+            className='hover:bg-muted/60 -mx-1 min-w-[7rem] rounded px-1 text-left leading-snug whitespace-normal'
             onClick={(e) => e.stopPropagation()}
           />
         }
@@ -244,7 +245,7 @@ export function ChannelCostCell(props: { channel: Channel }) {
     <MarginBreakdownTrigger margin={margin}>
       <span className='tabular-nums'>{text}</span>
       {summary.unregistered_rows > 0 && summary.cost_min !== null && (
-        <span className='text-muted-foreground ml-1 text-xs'>
+        <span className='text-muted-foreground ml-1 inline-block text-xs'>
           {t('{{count}} not registered', { count: summary.unregistered_rows })}
         </span>
       )}
@@ -308,7 +309,7 @@ export function ChannelMarginCell(props: { channel: Channel }) {
           : formatSignedFraction(summary.worst_margin)}
       </span>
       {flagged > 0 && summary.rows > 1 && (
-        <span className='text-muted-foreground ml-1 text-xs'>
+        <span className='text-muted-foreground ml-1 inline-block text-xs'>
           {t('{{count}} of {{total}}', { count: flagged, total: summary.rows })}
         </span>
       )}

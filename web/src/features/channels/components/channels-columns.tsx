@@ -909,7 +909,8 @@ export function useChannelsColumns(
                   <ChannelCostCell channel={row.original} />
                 ),
               enableSorting: false,
-              size: 150,
+              size: 140,
+              minSize: 120,
             },
             {
               id: 'margin_sell',
@@ -921,7 +922,8 @@ export function useChannelsColumns(
                   <ChannelSellCell channel={row.original} />
                 ),
               enableSorting: false,
-              size: 150,
+              size: 140,
+              minSize: 120,
             },
             {
               id: 'margin',
@@ -933,7 +935,8 @@ export function useChannelsColumns(
                   <ChannelMarginCell channel={row.original} />
                 ),
               enableSorting: false,
-              size: 150,
+              size: 140,
+              minSize: 120,
             },
           ] satisfies ColumnDef<Channel>[])
         : []),
