@@ -90,10 +90,16 @@ func TestClassifySLAContractRowFollowsTheContract(t *testing.T) {
 		{"excluded (3): OpenAI's content policy refusal, signature in error_code", failure,
 			`{"status_code":403,"error_code":"content_policy_violation","sla":{"final":true,"status":403,"upstream_kind":"http_error","upstream_status":403}}`, SLAClassContentFilter, ""},
 		{"excluded (3): Google's safety block, signature in admin_info.upstream_error", failure,
-			`{"status_code":403,"admin_info":{"upstream_error":"Response blocked: SAFETY"},"sla":{"final":true,"status":403,"upstream_kind":"http_error","upstream_status":403}}`, SLAClassContentFilter, ""},
+			`{"status_code":403,"admin_info":{"upstream_error":"promptFeedback blockReason: SAFETY"},"sla":{"final":true,"status":403,"upstream_kind":"http_error","upstream_status":403}}`, SLAClassContentFilter, ""},
 		{"failed (3.3): a 403 without a content-filter signature is our supplier account", failure,
 			`{"status_code":403,"sla":{"final":true,"status":403,"upstream_kind":"http_error","upstream_status":403}}`, SLAClassFailedUpstreamRefused,
 			"status_code=403, Your organization has been disabled"},
+		{"failed (3.3): a 403 that merely mentions safety is an account review, not a content filter", failure,
+			`{"status_code":403,"sla":{"final":true,"status":403,"upstream_kind":"http_error","upstream_status":403}}`, SLAClassFailedUpstreamRefused,
+			"status_code=403, Your account is under safety review"},
+		{"failed (3.3): a 403 that merely mentions moderation", failure,
+			`{"status_code":403,"sla":{"final":true,"status":403,"upstream_kind":"http_error","upstream_status":403}}`, SLAClassFailedUpstreamRefused,
+			"status_code=403, Organization flagged by moderation team"},
 		{"failed (3.3): a region block is ours", failure,
 			`{"status_code":403,"sla":{"final":true,"status":403,"upstream_kind":"http_error","upstream_status":403}}`, SLAClassFailedUpstreamRefused,
 			"status_code=403, Request not allowed: unsupported_country_region_territory"},
@@ -171,24 +177,31 @@ func TestEveryClassIsInTheTableAndHasACounter(t *testing.T) {
 }
 
 func TestContentFilterSignatures(t *testing.T) {
-	for _, text := range []string{
-		"This request has been flagged for possible cybersecurity risk",
-		"Output blocked by content filtering policy",
-		"content_policy_violation",
-		"The response was filtered due to the prompt triggering Azure OpenAI's content management policy (content_filter)",
-		"finishReason: SAFETY",
-		"sensitive_words_detected",
-	} {
-		assert.True(t, HasContentFilterSignature(text), text)
+	cases := []struct {
+		code, errType, text string
+		want                bool
+	}{
+		{"", "", "This request has been flagged for possible cybersecurity risk", true},
+		{"", "", "Output blocked by content filtering policy", true},
+		{"content_policy_violation", "", "", true},
+		{"", "Content_Filter", "", true},
+		{"moderation_blocked", "", "", true},
+		{"", "", `{"promptFeedback":{"blockReason":"SAFETY"}}`, true},
+		{"", "", "candidates[0].finishReason = SAFETY", true},
+		{"", "", "The response was blocked due to safety settings", true},
+		{"", "", "The response was filtered due to the prompt triggering Azure OpenAI's content management policy", true},
+		{"sensitive_words_detected", "", "", true},
+		// Bare words are not signatures: suppliers use them for account reviews.
+		{"", "", "Your account is under safety review and has been suspended", false},
+		{"", "", "Organization flagged by moderation team; access disabled", false},
+		{"", "", "Your organization has been disabled", false},
+		{"", "", "Permission denied: Consumer has been suspended", false},
+		{"", "", "unsupported_country_region_territory", false},
+		{"permission_denied", "", "API key revoked", false},
+		{"", "", "", false},
 	}
-	for _, text := range []string{
-		"Your organization has been disabled",
-		"Permission denied: Consumer has been suspended",
-		"unsupported_country_region_territory",
-		"API key revoked",
-		"",
-	} {
-		assert.False(t, HasContentFilterSignature(text), text)
+	for _, tc := range cases {
+		assert.Equal(t, tc.want, HasContentFilterSignature(tc.code, tc.errType, tc.text), "%q %q %q", tc.code, tc.errType, tc.text)
 	}
 }
 

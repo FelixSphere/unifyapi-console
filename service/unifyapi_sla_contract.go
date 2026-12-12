@@ -112,38 +112,74 @@ type SLAContractRow struct {
 	StreamError        bool
 	StreamEndReason    string
 	ErrorCode          string
+	ErrorType          string
 	Degraded           bool
-	// The row's error text: content, error_code, error_type and
-	// admin_info.upstream_error, lower-cased, for the content-filter
-	// signatures.
+	// The row's free error text: content and admin_info.upstream_error,
+	// for the content-filter signatures.
 	ErrorText string
 }
 
-// SLAContentFilterSignatures are the texts that make an upstream 403 a
-// content-filter or safety-review refusal (failed exclusion 3). A 403
-// without one of them -- a suspended supplier account, a revoked key, a
-// region block, a permission error -- is our failure under main contract
-// 3.3, and the customer can read the same rows. Matched lower-cased as
-// substrings of the row's error text.
-var SLAContentFilterSignatures = []string{
-	"flagged for possible cybersecurity risk",    // Anthropic, cyber-safety classifier
-	"output blocked by content filtering policy", // Anthropic, streaming output filter
-	"content_policy",               // OpenAI content_policy_violation
-	"content policy",               // OpenAI / Google prose
-	"content_filter",               // Azure OpenAI, OpenAI finish_reason
-	"content filtering",            // Azure / Anthropic prose
-	"responsibleaipolicyviolation", // Azure OpenAI error code
-	"safety",                       // Google SAFETY block, "safety system"
-	"moderation",                   // OpenAI moderation refusals
-	"sensitive_words_detected",     // our own word filter
+// SLAContentFilterSignatures are what makes an upstream 403 a content-filter
+// or safety-review refusal (failed exclusion 3). A 403 without one of them --
+// a suspended supplier account, a revoked key, a region block, a permission
+// error -- is our failure under main contract 3.3, and the customer can read
+// the same rows. Bare words such as "safety" or "moderation" are not
+// signatures: suppliers use them for account reviews too.
+var SLAContentFilterSignatures = struct {
+	// ErrorCodes match other.error_code or other.error_type exactly
+	// (lower-cased): the structured field, preferred where a row has it.
+	ErrorCodes []string
+	// FieldValues match a "field: value" pair in the error text, after
+	// quotes, braces and spaces are removed: Google's blockReason /
+	// finishReason "SAFETY", OpenAI's finish_reason "content_filter".
+	FieldValues []string
+	// Phrases match as lower-cased substrings of the error text.
+	Phrases []string
+}{
+	ErrorCodes: []string{
+		"content_policy_violation",     // OpenAI
+		"content_filter",               // Azure OpenAI
+		"responsibleaipolicyviolation", // Azure OpenAI inner error
+		"moderation_blocked",           // OpenAI images / moderation
+		"sensitive_words_detected",     // our own word filter
+	},
+	FieldValues: []string{
+		"blockreason:safety",              // Google promptFeedback.blockReason
+		"finishreason:safety",             // Google candidates[].finishReason
+		"finish_reason:content_filter",    // OpenAI / Azure
+		"finishreason:prohibited_content", // Google
+	},
+	Phrases: []string{
+		"flagged for possible cybersecurity risk",    // Anthropic cyber-safety classifier
+		"output blocked by content filtering policy", // Anthropic streaming output filter
+		"blocked due to safety",                      // Google prose
+		"content management policy",                  // Azure OpenAI prose
+		"violates our usage policies",                // OpenAI prose
+		"content_policy_violation",                   // OpenAI code quoted in text
+		"responsibleaipolicyviolation",               // Azure code quoted in text
+		"content moderation",                         // prose
+		"moderation_blocked",                         // OpenAI code quoted in text
+		"sensitive_words_detected",                   // our own word filter
+	},
 }
 
-// HasContentFilterSignature reports whether text carries one of
-// SLAContentFilterSignatures.
-func HasContentFilterSignature(text string) bool {
+// HasContentFilterSignature reports whether a row's error fields carry one of
+// SLAContentFilterSignatures. text is the row's free error text.
+func HasContentFilterSignature(errorCode string, errorType string, text string) bool {
+	for _, code := range SLAContentFilterSignatures.ErrorCodes {
+		if strings.EqualFold(errorCode, code) || strings.EqualFold(errorType, code) {
+			return true
+		}
+	}
 	lower := strings.ToLower(text)
-	for _, signature := range SLAContentFilterSignatures {
-		if strings.Contains(lower, signature) {
+	compact := strings.NewReplacer(`"`, "", "'", "", " ", "", "\t", "", "\n", "", "{", "", "}", "", "=", ":").Replace(lower)
+	for _, pair := range SLAContentFilterSignatures.FieldValues {
+		if strings.Contains(compact, pair) {
+			return true
+		}
+	}
+	for _, phrase := range SLAContentFilterSignatures.Phrases {
+		if strings.Contains(lower, phrase) {
 			return true
 		}
 	}
@@ -248,7 +284,7 @@ func ClassifySLAContractRow(row SLAContractRow) string {
 		case upstream == http.StatusForbidden:
 			// Suppliers refuse the caller's content with 403, and refuse us
 			// with it too (suspended account, revoked key, region block).
-			if HasContentFilterSignature(row.ErrorText) {
+			if HasContentFilterSignature(row.ErrorCode, row.ErrorType, row.ErrorText) {
 				return SLAClassContentFilter
 			}
 			return SLAClassFailedUpstreamRefused
@@ -355,7 +391,8 @@ func SLAContractRowFromLog(row model.SLAContractLogRow) (SLAContractRow, bool) {
 		out.LastUpstreamStatus = *sla.LastStatus
 	}
 	out.ErrorCode = other.ErrorCode
-	out.ErrorText = strings.ToLower(strings.Join([]string{row.Content, other.ErrorCode, other.ErrorType, other.AdminInfo.UpstreamError}, "\n"))
+	out.ErrorType = other.ErrorType
+	out.ErrorText = row.Content + "\n" + other.AdminInfo.UpstreamError
 	out.Degraded = sla.Degraded
 	return out, true
 }
