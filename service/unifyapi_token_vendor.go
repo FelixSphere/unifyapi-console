@@ -12,6 +12,9 @@ import (
 	"sort"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/i18n"
+	"github.com/gin-gonic/gin"
 	"strings"
 
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
@@ -198,6 +201,21 @@ func TokenVendorAllowsModel(tokenVendor, model string) bool {
 		return true
 	}
 	return ModelTokenVendor(model) == tokenVendor
+}
+
+// TokenVendorRefusal is the 403 message for a request whose key may not call
+// model, or "" when it may. Every place that learns the model a request will
+// run (the request body in Distribute, a stored task for a remix) asks this.
+func TokenVendorRefusal(c *gin.Context, model string) string {
+	tokenVendor := common.GetContextKeyString(c, constant.ContextKeyTokenVendor)
+	if TokenVendorAllowsModel(tokenVendor, model) {
+		return ""
+	}
+	vendorName := tokenVendor
+	if vendor, ok := LookupTokenVendor(tokenVendor); ok {
+		vendorName = vendor.Name
+	}
+	return i18n.T(c, i18n.MsgDistributorTokenVendorForbidden, map[string]any{"Vendor": vendorName, "Model": model})
 }
 
 // CustomerGroupRatio is the group_ratio a request by a login in userGroup,
