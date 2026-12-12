@@ -990,6 +990,16 @@ only: billing and routing are untouched.
   faint truncated line with the full text on hover; the "Sub2API Accounts"
   button shows only while an enabled channel is of the Sub2API type or has
   its base URL on the Sub2API host.
+- **Tag Mode** (same PR, after review on production data): a tag row shows
+  the cost and sell ranges across its channels, the worst margin and how
+  many channels have a loss, a zero margin or an unregistered cost. Its
+  priority is read-only ("mixed" when the channels differ): a tag is all of
+  one customer's suppliers, and one tag-wide priority erased their order.
+  Edit Tag and Batch Edit send models only when they were changed (the field
+  is prefilled with one channel's models, and every save used to write them
+  to the whole tag), and a save that writes models or groups asks first,
+  naming the number of channels from `GET /api/channel/tag/count`
+  (ChannelRead).
 - **Daily check**: system task `channel_margin_monitor` (option
   `ChannelMarginMonitorEnabled`, default on, read from the options row; it
   has no settings screen). For every group x model it takes the routes that
@@ -1003,16 +1013,19 @@ only: billing and routing are untouched.
 
 New files: `service/unifyapi_channel_margin.go`,
 `model/unifyapi_channel_margin.go`, `controller/unifyapi_channel_margin.go`,
+`controller/unifyapi_channel_tag_count.go`,
+`web/src/features/channels/components/dialogs/tag-overwrite-confirm.tsx`,
 and in `web/` `features/channels/lib/channel-margin.ts`,
 `components/channel-margin-cells.tsx`, `components/channel-margin-context.ts`.
 Touch points in upstream files, all marked `UNIFYAPI-FORK`:
 `controller/channel.go` (`margin` filter, Sub2API condition),
 `controller/sub2api.go`, `controller/system_task_handlers.go`,
-`model/system_task.go`, `router/api-router.go`,
+`model/system_task.go`, `router/api-router.go`, `router/channel-router.go`,
 `setting/ratio_setting/unifyapi_channel_cost.go`, and in `web/`
 `features/channels/api.ts`, `types.ts`, `lib/channel-utils.ts`,
-`components/channels-columns.tsx`, `channels-table.tsx`, `channel-card.tsx`
-and all seven locale files. No schema change.
+`components/channels-columns.tsx`, `channels-table.tsx`, `channel-card.tsx`,
+`dialogs/edit-tag-dialog.tsx`, `dialogs/tag-batch-edit-dialog.tsx` and all
+seven locale files. No schema change.
 
 ### Wallet moves and the cached wallet (unreleased)
 
