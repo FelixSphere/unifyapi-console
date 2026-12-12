@@ -5616,6 +5616,14 @@
     "Counting the channels with tag \"{{tag}}\"…": "Comptage des canaux avec le tag « {{tag}} »…",
     "This writes {{fields}} on all {{count}} channels with tag \"{{tag}}\".": "Ceci écrit {{fields}} sur les {{count}} canaux avec le tag « {{tag}} ».",
     "Every one of them gets the SAME value, replacing its own. Differences between them, such as which supplier serves which models, are lost.": "Chacun reçoit la MÊME valeur, qui remplace la sienne. Leurs différences, par exemple quel fournisseur sert quels modèles, sont perdues.",
-    "Overwrite all": "Tout écraser"
+    "Overwrite all": "Tout écraser",
+    "Primary route losses only": "Pertes sur la route principale uniquement",
+    "All losses, fallbacks included": "Toutes les pertes, secours compris",
+    "Channels whose first-priority route for a group and model loses money, makes nothing or has no registered cost. This route carries the traffic.": "Canaux dont la route de plus haute priorité pour un groupe et un modèle perd de l'argent, ne rapporte rien ou n'a pas de coût enregistré. C'est elle qui porte le trafic.",
+    "Every channel with a loss or zero margin on any route, including fallbacks that are only tried when the primary route fails.": "Tous les canaux avec une perte ou une marge nulle sur une route, y compris les routes de secours essayées seulement si la route principale échoue.",
+    "Highest priority for this group and model: carries the traffic": "Priorité la plus haute pour ce groupe et ce modèle : porte le trafic",
+    "Tried only after the primary route fails": "Essayée seulement après l'échec de la route principale",
+    "Primary": "Principale",
+    "{{count}} on the primary route": "{{count}} sur la route principale"
   }
 }

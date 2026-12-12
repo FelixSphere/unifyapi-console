@@ -81,6 +81,10 @@ type ChannelMarginRow struct {
 	Enabled        bool     `json:"enabled"`
 	ModelDisabled  bool     `json:"model_disabled"`
 	Priority       int64    `json:"priority"`
+	// FirstTier: this row is in the highest priority tier that can carry its
+	// group x model, so it takes the traffic while it works. The other rows
+	// are fallbacks, tried only after it fails.
+	FirstTier bool `json:"first_tier"`
 }
 
 // ChannelMarginSummary covers the rows that can route, i.e. every row but the
@@ -99,6 +103,9 @@ type ChannelMarginSummary struct {
 	ZeroRows         int      `json:"zero_rows"`
 	DisabledRows     int      `json:"disabled_model_rows"`
 	Status           string   `json:"status"`
+	// FirstTierProblemRows: first-tier rows at a loss, at zero margin or
+	// with no registered cost, the ones the daily check warns about.
+	FirstTierProblemRows int `json:"first_tier_problem_rows"`
 }
 
 type ChannelMargin struct {
@@ -181,7 +188,7 @@ var marginStatusRank = map[string]int{
 
 // BuildChannelMargins computes every route's figures and a summary per
 // channel. disabled is channel -> models disabled on their own (#339).
-func BuildChannelMargins(routes []ChannelMarginRoute, disabled map[int]map[string]bool) map[int]*ChannelMargin {
+func BuildChannelMargins(routes []ChannelMarginRoute, disabled map[int]map[string]bool, firstTier map[ChannelMarginRouteKey]bool) map[int]*ChannelMargin {
 	out := make(map[int]*ChannelMargin)
 	type bounds struct {
 		costMin, costMax, sellMin, sellMax, worst decimal.Decimal
@@ -208,6 +215,7 @@ func BuildChannelMargins(routes []ChannelMarginRoute, disabled map[int]map[strin
 			Enabled:        route.Enabled,
 			ModelDisabled:  disabled[route.ChannelId][route.Model],
 			Priority:       route.Priority,
+			FirstTier:      firstTier[route.Key()],
 		}
 		if f.registered {
 			row.Cost = roundedPtr(f.cost)
@@ -230,6 +238,9 @@ func BuildChannelMargins(routes []ChannelMarginRoute, disabled map[int]map[strin
 			b.sellMax = f.sell
 		}
 		b.haveSell = true
+		if row.FirstTier && f.status != MarginStatusOK {
+			s.FirstTierProblemRows++
+		}
 		if marginStatusRank[f.status] > marginStatusRank[s.Status] || s.Status == "" {
 			s.Status = f.status
 		}
@@ -286,13 +297,31 @@ type ChannelMarginCheck struct {
 	Info        []ReconcileAlert `json:"info"`
 }
 
-// EvaluateChannelMarginRoutes takes, for every group x model, the routes that
-// can carry it (abilities row enabled, model not disabled on its own), and
-// checks the highest priority tier, the one selection uses while it has any
-// channel, for cost >= sell or no registered cost. Lower tiers are only tried
-// after the first fails and are expected to cost more, so their findings are
-// info.
-func EvaluateChannelMarginRoutes(routes []ChannelMarginRoute, disabled map[int]map[string]bool) ChannelMarginCheck {
+// ChannelMarginRouteKey names one abilities row.
+type ChannelMarginRouteKey struct {
+	ChannelId int
+	Group     string
+	Model     string
+}
+
+func (r ChannelMarginRoute) Key() ChannelMarginRouteKey {
+	return ChannelMarginRouteKey{r.ChannelId, r.Group, r.Model}
+}
+
+type channelMarginTiers struct {
+	groupModels int
+	// ordered: every routable route, by group, model, then priority
+	// descending; firstTier marks those in the highest tier of their group x
+	// model.
+	ordered   []ChannelMarginRoute
+	firstTier map[ChannelMarginRouteKey]bool
+}
+
+// channelMarginTierOf takes, for every group x model, the routes that can
+// carry it (abilities row enabled, model not disabled on its own) and marks
+// the highest priority tier, the one selection uses while it has any channel.
+// Lower tiers are only tried after the first fails.
+func channelMarginTierOf(routes []ChannelMarginRoute, disabled map[int]map[string]bool) channelMarginTiers {
 	type key struct{ group, model string }
 	byKey := make(map[key][]ChannelMarginRoute)
 	for _, route := range routes {
@@ -312,8 +341,7 @@ func EvaluateChannelMarginRoutes(routes []ChannelMarginRoute, disabled map[int]m
 		}
 		return keys[i].model < keys[j].model
 	})
-
-	check := ChannelMarginCheck{GroupModels: len(keys), Warnings: []ReconcileAlert{}, Info: []ReconcileAlert{}}
+	out := channelMarginTiers{groupModels: len(keys), firstTier: make(map[ChannelMarginRouteKey]bool)}
 	for _, k := range keys {
 		group := byKey[k]
 		sort.Slice(group, func(i, j int) bool {
@@ -324,19 +352,41 @@ func EvaluateChannelMarginRoutes(routes []ChannelMarginRoute, disabled map[int]m
 		})
 		top := group[0].Priority
 		for _, route := range group {
-			firstTier := route.Priority == top
-			if firstTier {
-				check.FirstTier++
+			if route.Priority == top {
+				out.firstTier[route.Key()] = true
 			}
-			alert, problem := channelMarginFinding(route, firstTier)
-			if !problem {
-				continue
-			}
-			if firstTier {
-				check.Warnings = append(check.Warnings, alert)
-			} else {
-				check.Info = append(check.Info, alert)
-			}
+			out.ordered = append(out.ordered, route)
+		}
+	}
+	return out
+}
+
+// FirstTierChannelMarginRoutes is the set of routes in the highest priority
+// tier of their group x model. It needs every channel's routes, not only the
+// ones being shown: a route is first tier only relative to its competitors.
+func FirstTierChannelMarginRoutes(routes []ChannelMarginRoute, disabled map[int]map[string]bool) map[ChannelMarginRouteKey]bool {
+	return channelMarginTierOf(routes, disabled).firstTier
+}
+
+// EvaluateChannelMarginRoutes checks every routable route for cost >= sell or
+// no registered cost: a first-tier finding is a warning, a fallback tier's is
+// info, because fallbacks are expected to cost more.
+func EvaluateChannelMarginRoutes(routes []ChannelMarginRoute, disabled map[int]map[string]bool) ChannelMarginCheck {
+	tiers := channelMarginTierOf(routes, disabled)
+	check := ChannelMarginCheck{GroupModels: tiers.groupModels, Warnings: []ReconcileAlert{}, Info: []ReconcileAlert{}}
+	for _, route := range tiers.ordered {
+		firstTier := tiers.firstTier[route.Key()]
+		if firstTier {
+			check.FirstTier++
+		}
+		alert, problem := channelMarginFinding(route, firstTier)
+		if !problem {
+			continue
+		}
+		if firstTier {
+			check.Warnings = append(check.Warnings, alert)
+		} else {
+			check.Info = append(check.Info, alert)
 		}
 	}
 	return check

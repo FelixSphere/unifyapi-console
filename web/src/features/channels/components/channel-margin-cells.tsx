@@ -123,7 +123,28 @@ function MarginBreakdownRow(props: { row: ChannelMarginRow }) {
           </span>
         )}
       </td>
-      <td className='py-1 pr-2'>{row.group}</td>
+      <td className='py-1 pr-2'>
+        {row.group}
+        {!inactive && row.enabled && (
+          <span
+            className={cn(
+              'ml-1 rounded px-1 text-[10px]',
+              row.first_tier
+                ? 'bg-primary/10 text-primary'
+                : 'text-muted-foreground'
+            )}
+            title={
+              row.first_tier
+                ? t(
+                    'Highest priority for this group and model: carries the traffic'
+                  )
+                : t('Tried only after the primary route fails')
+            }
+          >
+            {row.first_tier ? t('Primary') : t('Fallback')}
+          </span>
+        )}
+      </td>
       <td className='py-1 pr-2 text-right tabular-nums'>
         {row.cost === null ? (
           <span className='text-muted-foreground'>{t('Not registered')}</span>
@@ -197,6 +218,13 @@ function MarginBreakdownTrigger(props: {
                 'Fractions of the official list price. * is a negotiated price. Disabled models are left out of the summary.'
               )}
             </p>
+            {summary.first_tier_problem_rows > 0 && (
+              <p className={cn('text-xs', MARGIN_TONE_CLASS.loss)}>
+                {t('{{count}} on the primary route', {
+                  count: summary.first_tier_problem_rows,
+                })}
+              </p>
+            )}
             {summary.loss_rows > 0 && (
               <p className={cn('text-xs', MARGIN_TONE_CLASS.loss)}>
                 {t('{{count}} at a loss', { count: summary.loss_rows })}
@@ -311,6 +339,18 @@ export function ChannelMarginCell(props: { channel: Channel }) {
       {flagged > 0 && summary.rows > 1 && (
         <span className='text-muted-foreground ml-1 inline-block text-xs'>
           {t('{{count}} of {{total}}', { count: flagged, total: summary.rows })}
+        </span>
+      )}
+      {summary.first_tier_problem_rows > 0 && (
+        <span
+          className={cn('block text-xs', MARGIN_TONE_CLASS.loss)}
+          title={t(
+            'Highest priority for this group and model: carries the traffic'
+          )}
+        >
+          {t('{{count}} on the primary route', {
+            count: summary.first_tier_problem_rows,
+          })}
         </span>
       )}
     </MarginBreakdownTrigger>
@@ -473,9 +513,18 @@ export function TagMarginCell(props: { channel: Channel }) {
   const { summary, isLoading } = useTagMargins(props.channel)
   if (!summary) return <MarginPlaceholder isLoading={isLoading} />
   const counts: ReactNode[] = []
+  if (summary.first_tier_problem_channels > 0) {
+    counts.push(
+      <span key='first-tier' className={MARGIN_TONE_CLASS.loss}>
+        {t('{{count}} on the primary route', {
+          count: summary.first_tier_problem_channels,
+        })}
+      </span>
+    )
+  }
   if (summary.loss_channels > 0) {
     counts.push(
-      <span key='loss' className={MARGIN_TONE_CLASS.loss}>
+      <span key='loss'>
         {t('{{count}} at a loss', { count: summary.loss_channels })}
       </span>
     )

@@ -33,6 +33,11 @@ import (
 
 const maxChannelMarginIds = 1000
 
+const (
+	channelMarginFilterProblem   = "problem"
+	channelMarginFilterFirstTier = "first_tier"
+)
+
 const ChannelMarginMonitorEnabledOptionKey = "ChannelMarginMonitorEnabled"
 
 // channelMarginRoutes loads the abilities rows of the given channels (every
@@ -96,12 +101,25 @@ func GetChannelMargins(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": fmt.Sprintf("give between 1 and %d channel ids", maxChannelMarginIds)})
 		return
 	}
-	routes, disabled, err := channelMarginRoutes(ids...)
+	// Every channel's routes, because a route's tier depends on the others
+	// that carry the same group x model.
+	routes, disabled, err := channelMarginRoutes()
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	margins := service.BuildChannelMargins(routes, disabled)
+	firstTier := service.FirstTierChannelMarginRoutes(routes, disabled)
+	wanted := make(map[int]bool, len(ids))
+	for _, id := range ids {
+		wanted[id] = true
+	}
+	shown := make([]service.ChannelMarginRoute, 0)
+	for _, route := range routes {
+		if wanted[route.ChannelId] {
+			shown = append(shown, route)
+		}
+	}
+	margins := service.BuildChannelMargins(shown, disabled, firstTier)
 	data := make(map[string]*service.ChannelMargin, len(margins))
 	for id, margin := range margins {
 		data[strconv.Itoa(id)] = margin
@@ -162,17 +180,27 @@ func RunChannelMarginMonitor(ctx context.Context) (*channelMarginMonitorResult, 
 	return out, nil
 }
 
-// channelMarginProblemIds is every channel with at least one routable row
-// that loses money or makes nothing. Never nil, so an empty answer filters
-// the list down to nothing rather than not at all.
-func channelMarginProblemIds() ([]int, error) {
+// channelMarginProblemIds is, for "problem", every channel with at least one
+// routable row that loses money or makes nothing; for "first_tier", every
+// channel with a first-tier row that loses money, makes nothing or has no
+// registered cost (what the daily check warns about). Never nil, so an empty
+// answer filters the list down to nothing rather than not at all.
+func channelMarginProblemIds(filter string) ([]int, error) {
 	routes, disabled, err := channelMarginRoutes()
 	if err != nil {
 		return nil, err
 	}
+	firstTier := service.FirstTierChannelMarginRoutes(routes, disabled)
 	ids := make([]int, 0)
-	for id, margin := range service.BuildChannelMargins(routes, disabled) {
-		if margin.Summary.LossRows > 0 || margin.Summary.ZeroRows > 0 {
+	for id, margin := range service.BuildChannelMargins(routes, disabled, firstTier) {
+		s := margin.Summary
+		if filter == channelMarginFilterFirstTier {
+			if s.FirstTierProblemRows > 0 {
+				ids = append(ids, id)
+			}
+			continue
+		}
+		if s.LossRows > 0 || s.ZeroRows > 0 {
 			ids = append(ids, id)
 		}
 	}

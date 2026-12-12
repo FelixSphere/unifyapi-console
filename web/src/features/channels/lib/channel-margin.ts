@@ -26,6 +26,8 @@ export type ChannelMarginRow = {
   enabled: boolean
   model_disabled: boolean
   priority: number
+  /** In the highest priority tier of its group x model: carries the traffic. */
+  first_tier: boolean
 }
 
 export type ChannelMarginSummary = {
@@ -41,6 +43,8 @@ export type ChannelMarginSummary = {
   zero_rows: number
   disabled_model_rows: number
   status: ChannelMarginStatus | ''
+  /** First-tier rows at a loss, at zero margin or with no registered cost. */
+  first_tier_problem_rows: number
 }
 
 export type ChannelMargin = {
@@ -104,9 +108,11 @@ export function formatFractionRange(min: number, max: number): string {
 }
 
 export function channelHasMarginProblem(
-  margin: ChannelMargin | undefined
+  margin: ChannelMargin | undefined,
+  filter: 'problem' | 'first_tier' = 'problem'
 ): boolean {
   if (!margin) return false
+  if (filter === 'first_tier') return margin.summary.first_tier_problem_rows > 0
   return margin.summary.loss_rows > 0 || margin.summary.zero_rows > 0
 }
 
@@ -127,6 +133,7 @@ export type TagMarginSummary = {
   loss_channels: number
   zero_channels: number
   unregistered_channels: number
+  first_tier_problem_channels: number
 }
 
 export function aggregateTagMargin(
@@ -143,6 +150,7 @@ export function aggregateTagMargin(
     loss_channels: 0,
     zero_channels: 0,
     unregistered_channels: 0,
+    first_tier_problem_channels: 0,
   }
   const lower = (a: number | null, b: number | null) =>
     b === null || (a !== null && a <= b) ? a : b
@@ -166,6 +174,7 @@ export function aggregateTagMargin(
     if (s.loss_rows > 0) out.loss_channels++
     if (s.zero_rows > 0) out.zero_channels++
     if (s.unregistered_rows > 0) out.unregistered_channels++
+    if (s.first_tier_problem_rows > 0) out.first_tier_problem_channels++
   }
   return out.channels > 0 ? out : null
 }

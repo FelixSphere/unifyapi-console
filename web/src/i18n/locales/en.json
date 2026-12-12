@@ -5686,6 +5686,14 @@
     "Counting the channels with tag \"{{tag}}\"…": "Counting the channels with tag \"{{tag}}\"…",
     "This writes {{fields}} on all {{count}} channels with tag \"{{tag}}\".": "This writes {{fields}} on all {{count}} channels with tag \"{{tag}}\".",
     "Every one of them gets the SAME value, replacing its own. Differences between them, such as which supplier serves which models, are lost.": "Every one of them gets the SAME value, replacing its own. Differences between them, such as which supplier serves which models, are lost.",
-    "Overwrite all": "Overwrite all"
+    "Overwrite all": "Overwrite all",
+    "Primary route losses only": "Primary route losses only",
+    "All losses, fallbacks included": "All losses, fallbacks included",
+    "Channels whose first-priority route for a group and model loses money, makes nothing or has no registered cost. This route carries the traffic.": "Channels whose first-priority route for a group and model loses money, makes nothing or has no registered cost. This route carries the traffic.",
+    "Every channel with a loss or zero margin on any route, including fallbacks that are only tried when the primary route fails.": "Every channel with a loss or zero margin on any route, including fallbacks that are only tried when the primary route fails.",
+    "Highest priority for this group and model: carries the traffic": "Highest priority for this group and model: carries the traffic",
+    "Tried only after the primary route fails": "Tried only after the primary route fails",
+    "Primary": "Primary",
+    "{{count}} on the primary route": "{{count}} on the primary route"
   }
 }

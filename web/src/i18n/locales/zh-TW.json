@@ -5620,6 +5620,14 @@
     "Counting the channels with tag \"{{tag}}\"…": "正在統計標籤「{{tag}}」下的渠道…",
     "This writes {{fields}} on all {{count}} channels with tag \"{{tag}}\".": "這會把{{fields}}寫入標籤「{{tag}}」下全部 {{count}} 個渠道。",
     "Every one of them gets the SAME value, replacing its own. Differences between them, such as which supplier serves which models, are lost.": "它們都會被設成【同一個】值，替換各自原來的值。渠道之間的差異（例如哪個供應商提供哪些模型）將會遺失。",
-    "Overwrite all": "全部覆蓋"
+    "Overwrite all": "全部覆蓋",
+    "Primary route losses only": "只看主線路虧損",
+    "All losses, fallbacks included": "全部虧損（含備援）",
+    "Channels whose first-priority route for a group and model loses money, makes nothing or has no registered cost. This route carries the traffic.": "某個分組×模型的最高優先級線路虧損、零利潤或未登記成本的渠道。流量走的就是這條線路。",
+    "Every channel with a loss or zero margin on any route, including fallbacks that are only tried when the primary route fails.": "任一線路虧損或零利潤的渠道，包括只在主線路失敗時才會用到的備援線路。",
+    "Highest priority for this group and model: carries the traffic": "該分組×模型的最高優先級：流量走這條",
+    "Tried only after the primary route fails": "只在主線路失敗後才會嘗試",
+    "Primary": "主線路",
+    "{{count}} on the primary route": "主線路 {{count}} 項"
   }
 }

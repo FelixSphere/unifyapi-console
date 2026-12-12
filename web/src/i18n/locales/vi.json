@@ -5616,6 +5616,14 @@
     "Counting the channels with tag \"{{tag}}\"…": "Đang đếm các kênh có thẻ \"{{tag}}\"…",
     "This writes {{fields}} on all {{count}} channels with tag \"{{tag}}\".": "Thao tác này ghi {{fields}} cho tất cả {{count}} kênh có thẻ \"{{tag}}\".",
     "Every one of them gets the SAME value, replacing its own. Differences between them, such as which supplier serves which models, are lost.": "Tất cả đều nhận CÙNG một giá trị, thay cho giá trị riêng. Khác biệt giữa chúng, ví dụ nhà cung cấp nào phục vụ mô hình nào, sẽ mất.",
-    "Overwrite all": "Ghi đè tất cả"
+    "Overwrite all": "Ghi đè tất cả",
+    "Primary route losses only": "Chỉ lỗ trên tuyến chính",
+    "All losses, fallbacks included": "Mọi khoản lỗ, gồm cả tuyến dự phòng",
+    "Channels whose first-priority route for a group and model loses money, makes nothing or has no registered cost. This route carries the traffic.": "Kênh có tuyến ưu tiên cao nhất cho một nhóm và mô hình đang lỗ, không lãi hoặc chưa đăng ký giá vốn. Lưu lượng đi qua tuyến này.",
+    "Every channel with a loss or zero margin on any route, including fallbacks that are only tried when the primary route fails.": "Mọi kênh lỗ hoặc lãi bằng 0 trên bất kỳ tuyến nào, gồm cả tuyến dự phòng chỉ dùng khi tuyến chính lỗi.",
+    "Highest priority for this group and model: carries the traffic": "Ưu tiên cao nhất cho nhóm và mô hình này: mang lưu lượng",
+    "Tried only after the primary route fails": "Chỉ thử sau khi tuyến chính lỗi",
+    "Primary": "Chính",
+    "{{count}} on the primary route": "{{count}} trên tuyến chính"
   }
 }

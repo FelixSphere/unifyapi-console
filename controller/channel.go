@@ -122,12 +122,15 @@ func GetAllChannels(c *gin.Context) {
 		}
 	}
 
-	// UNIFYAPI-FORK: root's "loss or zero margin only" filter
-	// (unifyapi_channel_margin.go). Ignored for anyone else: it would reveal
-	// which channels cost at least what they sell for.
+	// UNIFYAPI-FORK: root's margin filters, "problem" (any loss or zero
+	// margin) and "first_tier" (problems on the route that carries the
+	// traffic), in unifyapi_channel_margin.go. Ignored for anyone else: they
+	// would reveal which channels cost at least what they sell for.
 	var marginIds []int
-	if c.Query("margin") == "problem" && c.GetInt("role") == common.RoleRootUser {
-		ids, err := channelMarginProblemIds()
+	marginFilter := c.Query("margin")
+	if (marginFilter == channelMarginFilterProblem || marginFilter == channelMarginFilterFirstTier) &&
+		c.GetInt("role") == common.RoleRootUser {
+		ids, err := channelMarginProblemIds(marginFilter)
 		if err != nil {
 			common.ApiError(c, err)
 			return

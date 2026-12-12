@@ -69,7 +69,7 @@ import {
   getChannelTypeLabel,
 } from '../lib'
 import { channelHasMarginProblem } from '../lib/channel-margin'
-import type { Channel, ChannelSortBy } from '../types'
+import type { Channel, ChannelMarginFilter, ChannelSortBy } from '../types'
 import { ChannelCard } from './channel-card'
 import {
   ChannelMarginContext,
@@ -78,6 +78,25 @@ import {
 import { useChannelsColumns } from './channels-columns'
 import { useChannels } from './channels-provider'
 import { DataTableBulkActions } from './data-table-bulk-actions'
+
+// UNIFYAPI-FORK: the first-tier filter is the one to act on; the other also
+// lists fallbacks, which are expected to cost more than the sell price.
+const MARGIN_FILTER_BUTTONS: Array<{
+  value: ChannelMarginFilter
+  label: string
+  hint: string
+}> = [
+  {
+    value: 'first_tier',
+    label: 'Primary route losses only',
+    hint: 'Channels whose first-priority route for a group and model loses money, makes nothing or has no registered cost. This route carries the traffic.',
+  },
+  {
+    value: 'problem',
+    label: 'All losses, fallbacks included',
+    hint: 'Every channel with a loss or zero margin on any route, including fallbacks that are only tried when the primary route fails.',
+  },
+]
 
 const route = getRouteApi('/_authenticated/channels/')
 const CHANNELS_COLUMN_VISIBILITY_STORAGE_KEY = 'channels:column-visibility'
@@ -114,9 +133,10 @@ export function ChannelsTable() {
   const isRoot = useAuthStore(
     (state) => state.auth.user?.role === ROLE.SUPER_ADMIN
   )
-  const [marginProblemsOnly, setMarginProblemsOnly] = useState(false)
-  const marginFilter =
-    isRoot && marginProblemsOnly ? ('problem' as const) : undefined
+  const [marginFilterChoice, setMarginFilterChoice] = useState<
+    ChannelMarginFilter | undefined
+  >(undefined)
+  const marginFilter = isRoot ? marginFilterChoice : undefined
 
   // Table state
   const [sorting, setSorting] = useState<SortingState>([])
@@ -337,7 +357,7 @@ export function ChannelsTable() {
     // page is filtered here.
     if (marginFilter && shouldSearch) {
       rawChannels = rawChannels.filter((channel) =>
-        channelHasMarginProblem(margins?.[String(channel.id)])
+        channelHasMarginProblem(margins?.[String(channel.id)], marginFilter)
       )
     }
 
@@ -511,27 +531,33 @@ export function ChannelsTable() {
           ],
           preActions: (
             <>
-              {isRoot && (
-                <Button
-                  variant='outline'
-                  size='sm'
-                  aria-pressed={marginProblemsOnly}
-                  onClick={() => {
-                    setMarginProblemsOnly(!marginProblemsOnly)
-                    if (pagination.pageIndex > 0) {
-                      onPaginationChange({ ...pagination, pageIndex: 0 })
-                    }
-                  }}
-                  className={cn(
-                    'h-8',
-                    marginProblemsOnly &&
-                      'border-red-500/60 bg-red-500/10 text-red-700 dark:text-red-300'
-                  )}
-                >
-                  <TrendingDown data-icon='inline-start' />
-                  {t('Losses / zero margin only')}
-                </Button>
-              )}
+              {isRoot &&
+                MARGIN_FILTER_BUTTONS.map((option) => {
+                  const active = marginFilterChoice === option.value
+                  return (
+                    <Button
+                      key={option.value}
+                      variant='outline'
+                      size='sm'
+                      aria-pressed={active}
+                      title={t(option.hint)}
+                      onClick={() => {
+                        setMarginFilterChoice(active ? undefined : option.value)
+                        if (pagination.pageIndex > 0) {
+                          onPaginationChange({ ...pagination, pageIndex: 0 })
+                        }
+                      }}
+                      className={cn(
+                        'h-8',
+                        active &&
+                          'border-red-500/60 bg-red-500/10 text-red-700 dark:text-red-300'
+                      )}
+                    >
+                      <TrendingDown data-icon='inline-start' />
+                      {t(option.label)}
+                    </Button>
+                  )
+                })}
               <Tooltip>
                 <TooltipTrigger
                   render={

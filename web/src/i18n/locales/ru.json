@@ -5616,6 +5616,14 @@
     "Counting the channels with tag \"{{tag}}\"…": "Подсчёт каналов с тегом «{{tag}}»…",
     "This writes {{fields}} on all {{count}} channels with tag \"{{tag}}\".": "Будут записаны {{fields}} во все {{count}} каналов с тегом «{{tag}}».",
     "Every one of them gets the SAME value, replacing its own. Differences between them, such as which supplier serves which models, are lost.": "Каждый получит ОДНО И ТО ЖЕ значение вместо своего. Различия между ними, например какой поставщик обслуживает какие модели, будут потеряны.",
-    "Overwrite all": "Перезаписать все"
+    "Overwrite all": "Перезаписать все",
+    "Primary route losses only": "Только убытки основного маршрута",
+    "All losses, fallbacks included": "Все убытки, включая резервные",
+    "Channels whose first-priority route for a group and model loses money, makes nothing or has no registered cost. This route carries the traffic.": "Каналы, у которых маршрут с наивысшим приоритетом для группы и модели убыточен, без маржи или без зарегистрированной себестоимости. По нему идёт трафик.",
+    "Every channel with a loss or zero margin on any route, including fallbacks that are only tried when the primary route fails.": "Все каналы с убытком или нулевой маржой на любом маршруте, включая резервные, которые используются только при сбое основного.",
+    "Highest priority for this group and model: carries the traffic": "Наивысший приоритет для этой группы и модели: несёт трафик",
+    "Tried only after the primary route fails": "Используется только после сбоя основного маршрута",
+    "Primary": "Основной",
+    "{{count}} on the primary route": "{{count}} на основном маршруте"
   }
 }
