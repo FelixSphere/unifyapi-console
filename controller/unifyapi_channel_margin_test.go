@@ -164,7 +164,7 @@ func TestChannelMarginsPerChannelModelAndGroup(t *testing.T) {
 	assert.Equal(t, service.ChannelMarginSummary{
 		Rows: 2, CostMin: f64(0.6), CostMax: f64(0.7), SellMin: f64(0.65), SellMax: f64(0.8),
 		WorstMargin: f64(-0.05), WorstMarginPct: f64(-0.076923), LossRows: 1, DisabledRows: 1,
-		Status: service.MarginStatusLoss,
+		Status: service.MarginStatusLoss, FirstTierProblemRows: 1,
 	}, kingdee.Summary, "the disabled opus-4-8 (sold at list) is left out of the summary")
 
 	shared := data["500"]
@@ -268,9 +268,19 @@ func TestChannelListMarginFilterIsRootOnly(t *testing.T) {
 	addMarginAbilities(t, db, 600, "OpenRouter · OpenAI", 0, []string{"default"}, "gpt-4.1-mini")
 
 	list := func(role int) []int {
+		return listChannelsWithMarginFilter(t, "problem", role)
+	}
+	assert.ElementsMatch(t, []int{412, 501}, list(common.RoleRootUser),
+		"a loss (412) and a zero margin (501); an unregistered cost (600) is not a known loss")
+	assert.ElementsMatch(t, []int{412, 500, 501, 600}, list(common.RoleAdminUser), "ignored for an admin who is not root")
+}
+
+func listChannelsWithMarginFilter(t *testing.T, filter string, role int) []int {
+	t.Helper()
+	{
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
-		c.Request = httptest.NewRequest(http.MethodGet, "/api/channel/?margin=problem&p=1&page_size=50&id_sort=true", nil)
+		c.Request = httptest.NewRequest(http.MethodGet, "/api/channel/?margin="+filter+"&p=1&page_size=50&id_sort=true", nil)
 		c.Set("role", role)
 		GetAllChannels(c)
 		var body struct {
@@ -289,9 +299,47 @@ func TestChannelListMarginFilterIsRootOnly(t *testing.T) {
 		assert.Equal(t, len(ids), body.Data.Total)
 		return ids
 	}
-	assert.ElementsMatch(t, []int{412, 501}, list(common.RoleRootUser),
-		"a loss (412) and a zero margin (501); an unregistered cost (600) is not a known loss")
-	assert.ElementsMatch(t, []int{412, 500, 501, 600}, list(common.RoleAdminUser), "ignored for an admin who is not root")
+}
+
+// The tier is decided against every channel carrying the group x model, even
+// when only one of them is asked for.
+func TestChannelMarginsMarkTheFirstPriorityTier(t *testing.T) {
+	db := setupChannelMarginDB(t)
+	setMarginPricing(t, `{"500":0.7,"700":1.055,"412":0.7,"413":1}`)
+	addMarginAbilities(t, db, 500, "Flatkey · OpenAI", 10, []string{"default"}, "gpt-4.1-mini")
+	addMarginAbilities(t, db, 700, "OpenRouter · OpenAI", 0, []string{"default"}, "gpt-4.1-mini")
+	addMarginAbilities(t, db, 412, "Kingdee · Flatkey · Anthropic", 10, []string{"Kingdee"}, "claude-opus-4-8")
+	addMarginAbilities(t, db, 413, "Kingdee · OpenRouter · Anthropic", 0, []string{"Kingdee"}, "claude-opus-4-8")
+	disableMarginModel(t, db, 412, "claude-opus-4-8")
+
+	_, data := getChannelMargins(t, "700")
+	fallback := marginRow(t, data["700"], "default", "gpt-4.1-mini")
+	assert.False(t, fallback.FirstTier, "500 sits above it, though 500 was not asked for")
+	assert.Equal(t, service.MarginStatusLoss, fallback.Status)
+	assert.Equal(t, 1, data["700"].Summary.LossRows)
+	assert.Equal(t, 0, data["700"].Summary.FirstTierProblemRows, "a fallback loss is not a first-tier problem")
+
+	_, data = getChannelMargins(t, "412,413")
+	assert.False(t, marginRow(t, data["412"], "Kingdee", "claude-opus-4-8").FirstTier, "disabled for the model")
+	assert.True(t, marginRow(t, data["413"], "Kingdee", "claude-opus-4-8").FirstTier, "carries the traffic while 412 is off")
+	assert.Equal(t, 1, data["413"].Summary.FirstTierProblemRows, "cost 1 = sell 1")
+}
+
+func TestChannelListFirstTierMarginFilter(t *testing.T) {
+	db := setupChannelMarginDB(t)
+	setMarginPricing(t, `{"412":0.7,"500":0.7,"501":0.765,"700":1.055}`)
+	addMarginAbilities(t, db, 412, "Kingdee · Flatkey · Anthropic", 0, []string{"Kingdee"}, "claude-sonnet-4-6")
+	addMarginAbilities(t, db, 500, "Flatkey · OpenAI", 10, []string{"default"}, "gpt-4.1-mini")
+	addMarginAbilities(t, db, 700, "OpenRouter · OpenAI", 0, []string{"default"}, "gpt-4.1-mini")
+	addMarginAbilities(t, db, 501, "Flatkey · GLM", 0, []string{"default"}, "glm-5")
+	addMarginAbilities(t, db, 600, "Tencent · GLM", 0, []string{"Vip User"}, "glm-5")
+
+	assert.ElementsMatch(t, []int{412, 501, 600}, listChannelsWithMarginFilter(t, "first_tier", common.RoleRootUser),
+		"first-tier loss (412), zero (501) and unregistered (600); the fallback loss (700) is left out")
+	assert.ElementsMatch(t, []int{412, 501, 700}, listChannelsWithMarginFilter(t, "problem", common.RoleRootUser),
+		"every loss or zero margin, fallbacks included")
+	assert.ElementsMatch(t, []int{412, 500, 501, 600, 700}, listChannelsWithMarginFilter(t, "first_tier", common.RoleAdminUser),
+		"ignored for an admin who is not root")
 }
 
 func TestTagChannelCountCountsEveryChannelOfTheTag(t *testing.T) {

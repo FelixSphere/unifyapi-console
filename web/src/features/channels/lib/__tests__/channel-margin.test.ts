@@ -54,7 +54,12 @@ describe('channel margin formatting', () => {
   })
 
   test('only a loss or a zero margin counts for the filter, not a missing cost', () => {
-    const margin = (loss: number, zero: number, unregistered: number) =>
+    const margin = (
+      loss: number,
+      zero: number,
+      unregistered: number,
+      firstTier = 0
+    ) =>
       ({
         channel_id: 1,
         rows: [],
@@ -71,12 +76,24 @@ describe('channel margin formatting', () => {
           zero_rows: zero,
           disabled_model_rows: 0,
           status: '',
+          first_tier_problem_rows: firstTier,
         },
       }) satisfies ChannelMargin
     assert.equal(channelHasMarginProblem(margin(1, 0, 0)), true)
     assert.equal(channelHasMarginProblem(margin(0, 1, 0)), true)
     assert.equal(channelHasMarginProblem(margin(0, 0, 2)), false)
     assert.equal(channelHasMarginProblem(undefined), false)
+    assert.equal(
+      channelHasMarginProblem(margin(1, 0, 0), 'first_tier'),
+      false,
+      'a fallback loss is not a primary-route problem'
+    )
+    assert.equal(
+      channelHasMarginProblem(margin(0, 0, 2, 1), 'first_tier'),
+      true,
+      'an unregistered primary route is'
+    )
+    assert.equal(channelHasMarginProblem(undefined, 'first_tier'), false)
   })
 })
 
@@ -100,6 +117,7 @@ describe('tag row margin summary', () => {
       zero_rows: 0,
       disabled_model_rows: 0,
       status: '',
+      first_tier_problem_rows: 0,
       ...s,
     },
   })
@@ -112,6 +130,7 @@ describe('tag row margin summary', () => {
         worst_margin: -0.15,
         worst_margin_pct: -0.176471,
         loss_rows: 2,
+        first_tier_problem_rows: 1,
       }),
       channel(604, {
         cost_min: 0.7,
@@ -134,6 +153,7 @@ describe('tag row margin summary', () => {
       loss_channels: 1,
       zero_channels: 1,
       unregistered_channels: 1,
+      first_tier_problem_channels: 1,
     })
   })
 
