@@ -70,18 +70,22 @@ func ResolveBillingEntity(userId int) (BillingEntity, error) {
 	return entity, err
 }
 
-// adjustBillingQuota is adjustBillingQuotaWithTx outside a transaction,
-// retried when the database refused the connection. Only safe because it is
-// not inside a transaction: each attempt is a fresh statement on a fresh
-// connection, and a refused attempt never reached the server.
-func adjustBillingQuota(userId int, delta int) (BillingEntity, error) {
-	var entity BillingEntity
-	err := retryConnectionClass(func() error {
-		var err error
-		entity, err = adjustBillingQuotaWithTx(DB, userId, delta)
-		return err
+// adjustBillingQuota applies delta to a billing entity the caller has just
+// resolved from the database (resolveBillingEntityForWrite), outside a
+// transaction, retried when the database refused the connection. Only safe
+// because it is not inside a transaction: each attempt is a fresh statement on
+// a fresh connection, and a refused attempt never reached the server.
+//
+// UNIFYAPI-FORK: takes the resolved entity rather than resolving it a second
+// time; the statement is the one adjustBillingQuotaWithTx issues.
+func adjustBillingQuota(entity BillingEntity, delta int) error {
+	return retryConnectionClass(func() error {
+		query := DB.Model(&User{}).Where("id = ?", entity.UserId)
+		if entity.IsTenant() {
+			query = DB.Model(&Tenant{}).Where("id = ?", entity.TenantId)
+		}
+		return query.Update("quota", gorm.Expr("quota + ?", delta)).Error
 	})
-	return entity, err
 }
 
 func getBillingQuotaFromDB(tx *gorm.DB, entity BillingEntity) (int, error) {
