@@ -50,6 +50,8 @@ token.db_error: "Invalid token, database query error, please contact administrat
 token.auto_groups_too_many: "A token can select at most {{.Max}} Auto groups"
 token.auto_groups_duplicate: "Auto group {{.Group}} is duplicated"
 token.auto_groups_invalid: "Auto group {{.Group}} is unavailable or unauthorized"
+token.vendor_unavailable: "Vendor {{.Vendor}} is not available to this account"
+token.vendor_required: "Choose the model vendor this API key is for"
 
 # Redemption messages
 redemption.name_length: "Redemption code name length must be between 1-20"
@@ -269,6 +271,7 @@ distributor.channel_disabled: "This channel has been disabled"
 distributor.affinity_channel_disabled: "The channel selected by channel affinity has been disabled, and retry was stopped by rule. Please contact the administrator"
 distributor.token_no_model_access: "This token has no access to any models"
 distributor.token_model_forbidden: "This token has no access to model {{.Model}}"
+distributor.token_vendor_forbidden: "This API key is a {{.Vendor}} key and cannot call model {{.Model}}. Create a key for that model's vendor."
 distributor.model_name_required: "Model name not specified, model name cannot be empty"
 distributor.invalid_playground_request: "Invalid playground request: {{.Error}}"
 distributor.group_access_denied: "No permission to access this group"

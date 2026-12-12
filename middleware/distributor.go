@@ -50,6 +50,20 @@ func Distribute() func(c *gin.Context) {
 		if modelRequest != nil {
 			noteRequestedModel(c, modelRequest.Model)
 		}
+		// UNIFYAPI-FORK: a vendor key calls only its vendor's models, decided
+		// per request so a model added to the vendor later is callable. A key
+		// with no vendor is unchanged. See service/unifyapi_token_vendor.go.
+		if modelRequest != nil && modelRequest.Model != "" {
+			tokenVendor := common.GetContextKeyString(c, constant.ContextKeyTokenVendor)
+			if !service.TokenVendorAllowsModel(tokenVendor, modelRequest.Model) {
+				vendorName := tokenVendor
+				if vendor, ok := service.LookupTokenVendor(tokenVendor); ok {
+					vendorName = vendor.Name
+				}
+				abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgDistributorTokenVendorForbidden, map[string]any{"Vendor": vendorName, "Model": modelRequest.Model}))
+				return
+			}
+		}
 		if ok {
 			id, err := strconv.Atoi(channelId.(string))
 			if err != nil {

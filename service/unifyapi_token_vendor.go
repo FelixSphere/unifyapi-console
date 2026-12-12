@@ -1,0 +1,284 @@
+/*
+Copyright (C) 2026 FelixSphere
+
+This file is part of a modified version of new-api, distributed under the
+GNU Affero General Public License v3.0 or later. See LICENSE and NOTICE.
+Upstream: https://github.com/QuantumNous/new-api
+Fork changes are catalogued in BRANDING.md (AGPLv3 s.7(c) change marking).
+*/
+package service
+
+import (
+	"sort"
+	"strings"
+
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
+)
+
+// UNIFYAPI-FORK: vendor-scoped API keys (operator decision 2026-12-11).
+//
+// A customer's key is bound to one model vendor and may call only that
+// vendor's models. The vendor of a model is derived, never stored: a model
+// added to a vendor later becomes callable by that vendor's keys without
+// touching a key, and the derivation is the same at key creation, in the
+// relay and in /v1/models.
+//
+// The `models` and `vendors` tables are empty on production, so they are not
+// consulted. The order is:
+//
+//  1. Mythos and CVP editions of Claude form their own vendor, Anthropic CVP.
+//     They are sold by request only, and putting them under "Anthropic" would
+//     let every Anthropic key call them wherever a channel serves them.
+//  2. The catalogue's Vendor (models.dev provider id, or the free-text vendor
+//     of an admin-added price), when it names a vendor listed below.
+//  3. The model name's family prefix. Half the catalogue has no Vendor
+//     (gpt-6-luna, claude-sonnet-5-5, every grok, kimi-k3.1-pro), and models
+//     priced outside the catalogue have none at all.
+//
+// A model none of these place has no vendor. It is offered under no vendor and
+// no vendor key can call it; keys created before vendors existed still can.
+
+const TokenVendorAnthropicCVP = "anthropic-cvp"
+
+// TokenVendorExemptGroup is the one group that may still create a key with no
+// vendor, which calls every vendor's models. It is our own staff and
+// automation (operator decision 2026-12-11); every other login gets
+// vendor-only keys. Keys made before vendors existed keep working in any
+// group until they are migrated.
+const TokenVendorExemptGroup = "UnifyAI"
+
+func MayCreateAllModelsKey(userGroup string) bool {
+	return userGroup == TokenVendorExemptGroup
+}
+
+type TokenVendor struct {
+	Id   string
+	Name string
+}
+
+// tokenVendors is also the display order of the key-creation picker.
+var tokenVendors = []TokenVendor{
+	{Id: "anthropic", Name: "Anthropic"},
+	{Id: TokenVendorAnthropicCVP, Name: "Anthropic CVP"},
+	{Id: "openai", Name: "OpenAI"},
+	{Id: "google", Name: "Google"},
+	{Id: "zai", Name: "Zhipu GLM"},
+	{Id: "moonshotai", Name: "Moonshot Kimi"},
+	{Id: "deepseek", Name: "DeepSeek"},
+	{Id: "alibaba", Name: "Alibaba Qwen"},
+	{Id: "minimax", Name: "MiniMax"},
+	{Id: "xai", Name: "xAI"},
+	{Id: "bytedance", Name: "ByteDance Seed"},
+	{Id: "typesafe", Name: "TypeSafe"},
+}
+
+// catalogueVendorAliases maps the catalogue's vendor spellings, which include
+// free text typed for admin-added prices, onto the ids above.
+var catalogueVendorAliases = map[string]string{
+	"anthropic":     "anthropic",
+	"openai":        "openai",
+	"azure":         "openai",
+	"google":        "google",
+	"google-vertex": "google",
+	"vertex":        "google",
+	"gemini":        "google",
+	"zai":           "zai",
+	"z.ai":          "zai",
+	"zhipu":         "zai",
+	"zhipuai":       "zai",
+	"glm":           "zai",
+	"moonshotai":    "moonshotai",
+	"moonshot":      "moonshotai",
+	"kimi":          "moonshotai",
+	"deepseek":      "deepseek",
+	"alibaba":       "alibaba",
+	"alibaba-cn":    "alibaba",
+	"qwen":          "alibaba",
+	"dashscope":     "alibaba",
+	"minimax":       "minimax",
+	"xai":           "xai",
+	"bytedance":     "bytedance",
+	"byteplus":      "bytedance",
+	"volcengine":    "bytedance",
+	"doubao":        "bytedance",
+	"typesafe":      "typesafe",
+}
+
+var modelFamilyPrefixes = []struct {
+	prefix string
+	vendor string
+}{
+	{"claude", "anthropic"},
+	{"gpt-", "openai"},
+	{"chatgpt", "openai"},
+	{"o1", "openai"},
+	{"o3", "openai"},
+	{"o4-", "openai"},
+	{"dall-e", "openai"},
+	{"sora", "openai"},
+	{"text-embedding", "openai"},
+	{"whisper", "openai"},
+	{"tts-", "openai"},
+	{"codex", "openai"},
+	{"gemini", "google"},
+	{"gemma", "google"},
+	{"nano-banana", "google"},
+	{"imagen", "google"},
+	{"veo", "google"},
+	{"glm", "zai"},
+	{"chatglm", "zai"},
+	{"cogview", "zai"},
+	{"cogvideo", "zai"},
+	{"kimi", "moonshotai"},
+	{"moonshot", "moonshotai"},
+	{"deepseek", "deepseek"},
+	{"qwen", "alibaba"},
+	{"qwq", "alibaba"},
+	{"qvq", "alibaba"},
+	{"wan", "alibaba"},
+	{"happyhorse", "alibaba"},
+	{"minimax", "minimax"},
+	{"abab", "minimax"},
+	{"hailuo", "minimax"},
+	{"grok", "xai"},
+	{"doubao", "bytedance"},
+	{"seedance", "bytedance"},
+	{"seedream", "bytedance"},
+	{"dreamina", "bytedance"},
+	{"jev-", "typesafe"},
+}
+
+func IsAnthropicCVPModel(model string) bool {
+	lower := strings.ToLower(model)
+	return strings.Contains(lower, "mythos") || strings.Contains(lower, "-cvp")
+}
+
+// ModelTokenVendor answers which vendor's keys may call model; "" when none.
+func ModelTokenVendor(model string) string {
+	if model == "" {
+		return ""
+	}
+	if IsAnthropicCVPModel(model) {
+		return TokenVendorAnthropicCVP
+	}
+	for _, name := range []string{model, ratio_setting.FormatMatchingModelName(model)} {
+		if entry, ok := ratio_setting.CatalogEntryFor(name); ok {
+			if vendor, known := catalogueVendorAliases[strings.ToLower(strings.TrimSpace(entry.Vendor))]; known {
+				return vendor
+			}
+		}
+	}
+	lower := strings.ToLower(model)
+	for _, family := range modelFamilyPrefixes {
+		if strings.HasPrefix(lower, family.prefix) {
+			return family.vendor
+		}
+	}
+	return ""
+}
+
+func LookupTokenVendor(id string) (TokenVendor, bool) {
+	for _, vendor := range tokenVendors {
+		if vendor.Id == id {
+			return vendor, true
+		}
+	}
+	return TokenVendor{}, false
+}
+
+// TokenVendorAllowsModel is the relay rule. A key with no vendor is a key made
+// before vendors existed and keeps calling everything it could before.
+func TokenVendorAllowsModel(tokenVendor, model string) bool {
+	if tokenVendor == "" {
+		return true
+	}
+	return ModelTokenVendor(model) == tokenVendor
+}
+
+// CustomerGroupRatio is the group_ratio a request by a login in userGroup,
+// priced under usingGroup, records for model. It mirrors
+// relay/helper.HandleGroupRatio, which stays the billing authority: the
+// vendor picker's discount badge is computed here, and
+// TestVendorBadgeEqualsTheLoggedGroupRatio fails if the two ever disagree.
+func CustomerGroupRatio(userGroup, usingGroup, model string) float64 {
+	if ratio, ok := ratio_setting.GetGroupModelDiscount(userGroup, model); ok {
+		return ratio
+	}
+	return GetUserGroupRatio(userGroup, usingGroup)
+}
+
+type VendorModelRatio struct {
+	Model string  `json:"model"`
+	Ratio float64 `json:"ratio"`
+}
+
+// VendorDiscount is one vendor's price for a customer: the ratio most of its
+// models carry, and the models that differ.
+type VendorDiscount struct {
+	Ratio      float64            `json:"ratio"`
+	Exceptions []VendorModelRatio `json:"exceptions,omitempty"`
+}
+
+type VendorOffer struct {
+	Id       string         `json:"id"`
+	Name     string         `json:"name"`
+	Models   []string       `json:"models"`
+	Discount VendorDiscount `json:"discount"`
+}
+
+// SummarizeVendorDiscount picks the ratio shared by the most models (the lower
+// one on a tie) and lists every model that differs from it.
+func SummarizeVendorDiscount(ratios map[string]float64) VendorDiscount {
+	counts := make(map[float64]int)
+	for _, ratio := range ratios {
+		counts[ratio]++
+	}
+	common, best := 0.0, 0
+	for ratio, count := range counts {
+		if count > best || (count == best && ratio < common) {
+			common, best = ratio, count
+		}
+	}
+	summary := VendorDiscount{Ratio: common}
+	for model, ratio := range ratios {
+		if ratio != common {
+			summary.Exceptions = append(summary.Exceptions, VendorModelRatio{Model: model, Ratio: ratio})
+		}
+	}
+	sort.Slice(summary.Exceptions, func(i, j int) bool {
+		return summary.Exceptions[i].Model < summary.Exceptions[j].Model
+	})
+	return summary
+}
+
+// VendorOffersFor lists the vendors a login in userGroup can create a key for.
+// routableModels are the models its group can actually route (enabled
+// abilities). A vendor with none of them is left out entirely: that is what
+// keeps Anthropic CVP away from everyone without a Mythos or CVP channel.
+func VendorOffersFor(userGroup string, routableModels []string) []VendorOffer {
+	byVendor := make(map[string][]string)
+	for _, model := range routableModels {
+		if vendor := ModelTokenVendor(model); vendor != "" {
+			byVendor[vendor] = append(byVendor[vendor], model)
+		}
+	}
+	offers := make([]VendorOffer, 0, len(byVendor))
+	for _, vendor := range tokenVendors {
+		models := byVendor[vendor.Id]
+		if len(models) == 0 {
+			continue
+		}
+		sort.Strings(models)
+		ratios := make(map[string]float64, len(models))
+		for _, model := range models {
+			ratios[model] = CustomerGroupRatio(userGroup, userGroup, model)
+		}
+		offers = append(offers, VendorOffer{
+			Id:       vendor.Id,
+			Name:     vendor.Name,
+			Models:   models,
+			Discount: SummarizeVendorDiscount(ratios),
+		})
+	}
+	return offers
+}
