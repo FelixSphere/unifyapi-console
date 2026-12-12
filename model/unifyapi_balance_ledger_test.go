@@ -195,6 +195,19 @@ func runMoneyScenario(t *testing.T) {
 	carol.Group = "default"
 	require.NoError(t, carol.Edit(false))
 
+	// A walletless login with settle/refund deltas still queued in the batch
+	// store is moved into a wallet before the flush: the flush sends the
+	// deltas, and their ledger rows, to the wallet.
+	fay := &User{Username: "fay", Password: "x", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, Group: "vip", Quota: 800, AffCode: "fay"}
+	require.NoError(t, DB.Create(fay).Error)
+	common.BatchUpdateEnabled = true
+	require.NoError(t, DecreaseUserQuotaFor(LedgerFor(LedgerReasonConsumeSettle, "request", "req-5"), fay.Id, 30, false))
+	require.NoError(t, IncreaseUserQuotaFor(LedgerFor(LedgerReasonConsumeRefund, "request", "req-5"), fay.Id, 10, false))
+	UpdateUserUsedQuotaAndRequestCount(fay.Id, 30)
+	require.NoError(t, JoinCustomerPool(fay.Id, bob.TenantId))
+	batchUpdate()
+	common.BatchUpdateEnabled = false
+
 	// A member of a wallet holding credit on its own row, as production has.
 	erin := &User{Username: "erin", Password: "x", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, Group: "vip", Quota: 250, TenantId: bob.TenantId, AffCode: "erin"}
 	require.NoError(t, DB.Create(erin).Error)
@@ -620,4 +633,34 @@ func TestTheLedgerSavepointIsReleasedAfterEachStatement(t *testing.T) {
 			assert.Equal(t, "after the ledger", stored.Name)
 		})
 	}
+}
+
+// A batched delta that the flush sends to the login's wallet is ledgered on the
+// wallet, not on the login's own row it never touched.
+func TestABatchedDeltaRoutedToTheWalletIsLedgeredThere(t *testing.T) {
+	ledgerTestDB(t, true)
+	tenant := &Tenant{Name: "w", Slug: "w", Status: TenantStatusEnabled, Quota: 1000}
+	require.NoError(t, DB.Create(tenant).Error)
+	login := &User{Username: "l", Password: "x", Status: common.UserStatusEnabled, Quota: 300, AffCode: "l"}
+	require.NoError(t, DB.Create(login).Error)
+	common.BatchUpdateEnabled = true
+	require.NoError(t, DecreaseUserQuotaFor(LedgerFor(LedgerReasonConsumeSettle, "request", "q"), login.Id, 40, false))
+	require.NoError(t, IncreaseUserQuotaFor(LedgerFor(LedgerReasonConsumeRefund, "request", "q"), login.Id, 15, false))
+	require.NoError(t, DB.Transaction(func(tx *gorm.DB) error { return JoinCustomerPoolTx(tx, login.Id, tenant.Id) }))
+	batchUpdate()
+
+	assert.Equal(t, int64(0), ledgerAccountBalance(t, LedgerAccountUser, login.Id))
+	assert.Equal(t, int64(1000+300-40+15), ledgerAccountBalance(t, LedgerAccountTenant, tenant.Id))
+	assert.Equal(t, ledgerAccountBalance(t, LedgerAccountUser, login.Id), ledgerSum(t, LedgerAccountUser, login.Id))
+	assert.Equal(t, ledgerAccountBalance(t, LedgerAccountTenant, tenant.Id), ledgerSum(t, LedgerAccountTenant, tenant.Id))
+	var routed []BalanceLedgerEntry
+	require.NoError(t, DB.Where("ref_id = ?", "q").Order("id").Find(&routed).Error)
+	require.Len(t, routed, 2)
+	for _, row := range routed {
+		assert.Equal(t, LedgerAccountTenant, row.AccountKind)
+		assert.Equal(t, tenant.Id, row.AccountId)
+	}
+	report, err := CheckBalanceLedger(context.Background(), 3, 0)
+	require.NoError(t, err)
+	assert.Zero(t, report.MismatchCount, "%+v", report.Mismatches)
 }

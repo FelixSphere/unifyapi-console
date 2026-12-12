@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"reflect"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -124,43 +123,7 @@ func (BalanceLedgerEntry) TableName() string { return "balance_ledger" }
 // MigrateBalanceLedger creates the table. Run on every boot whether or not the
 // switch is on, so no environment is missing it the day it is switched on.
 func MigrateBalanceLedger() error {
-	if err := dropBalanceLedgerIndexesWithStaleColumns(); err != nil {
-		return err
-	}
 	return DB.AutoMigrate(&BalanceLedgerEntry{})
-}
-
-// balanceLedgerIndexColumns are the indexes whose column list changed while
-// this table was unreleased. AutoMigrate creates a missing index but never
-// alters one that exists under the same name, so an index built by an earlier
-// build would keep its old columns; it is dropped here and recreated. Where
-// the driver cannot list indexes (the SQLite driver used here) nothing is
-// dropped.
-var balanceLedgerIndexColumns = map[string][]string{
-	"idx_balance_ledger_account": {"account_kind", "account_id", "id"},
-	"idx_balance_ledger_base":    {"account_kind", "account_id", "reason", "id"},
-}
-
-func dropBalanceLedgerIndexesWithStaleColumns() error {
-	migrator := DB.Migrator()
-	if !migrator.HasTable(&BalanceLedgerEntry{}) {
-		return nil
-	}
-	indexes, err := migrator.GetIndexes(&BalanceLedgerEntry{})
-	if err != nil {
-		return nil
-	}
-	for _, index := range indexes {
-		want, ok := balanceLedgerIndexColumns[index.Name()]
-		if !ok || slices.Equal(index.Columns(), want) {
-			continue
-		}
-		common.SysLog(fmt.Sprintf("balance ledger: index %s has columns %v, recreating with %v", index.Name(), index.Columns(), want))
-		if err := migrator.DropIndex(&BalanceLedgerEntry{}, index.Name()); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // LedgerMeta says why a balance moved and what to join it to.

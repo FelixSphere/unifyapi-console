@@ -1078,7 +1078,9 @@ balance write runs the statement it always ran. On, a balance write made
 outside a transaction (the relay's reserve and settle) gets one of its own so
 the balance and its row commit together; batched user deltas
 (`BATCH_UPDATE_ENABLED`) carry their rows in memory beside the delta and write
-both in one transaction at the flush.
+both in one transaction at the flush; when the flush sends a login's delta to
+the wallet it has since joined (see "Wallet moves and the cached wallet"),
+the rows go to that wallet with it.
 Every ledger-only statement inside a customer's transaction (the insert, and
 the before-value `SELECT ... FOR UPDATE` of an absolute write or a hard
 delete) runs under `SAVEPOINT balance_ledger` on PostgreSQL and MySQL, so its

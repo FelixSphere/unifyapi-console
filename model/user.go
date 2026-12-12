@@ -1512,6 +1512,10 @@ func updateUserQuotaUsedQuotaAndRequestCount(id int, quota int, usedQuota int, r
 	// UNIFYAPI-FORK: the ledger rows of these deltas commit with them; see
 	// flushUserBatchWithLedger. Without rows this is the original statement.
 	err := flushUserBatchWithLedger(ledger, func(tx *gorm.DB) (int64, error) {
+		if quota == 0 {
+			// "quota + 0" moves no balance; tell the unledgered-write check so.
+			tx = WithLedger(tx, LedgerMeta{Reason: LedgerReasonUnclassified})
+		}
 		result := tx.Model(&User{}).Where("id = ?", id).Updates(
 			map[string]interface{}{
 				"quota":         gorm.Expr("quota + ?", quota),
