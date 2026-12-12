@@ -145,6 +145,11 @@ func main() {
 	if err := model.MigrateAdminEmail(); err != nil {
 		common.SysError("admin email: migrate failed: " + err.Error())
 	}
+	// UNIFYAPI-FORK: shadow balance ledger; the table exists everywhere, and
+	// nothing is written until the BalanceLedgerEnabled option is on.
+	if err := model.MigrateBalanceLedger(); err != nil {
+		common.SysError("balance ledger: migrate failed: " + err.Error())
+	}
 	// UNIFYAPI-FORK: per-channel health rollup for the Upstream health page;
 	// folds new log rows once a minute, master node only.
 	if err := model.MigrateChannelHealth(); err != nil {

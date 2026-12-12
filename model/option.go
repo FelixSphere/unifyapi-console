@@ -205,6 +205,8 @@ func InitOptionMap() {
 	common.OptionMap["RetryTimes"] = strconv.Itoa(common.RetryTimes)
 	// UNIFYAPI-FORK: see controller/unifyapi_log_retention_task.go
 	common.OptionMap[common.LogRetentionDaysOptionKey] = strconv.Itoa(common.LogRetentionDays)
+	// UNIFYAPI-FORK: shadow balance ledger, off by default; see unifyapi_balance_ledger.go
+	common.OptionMap[BalanceLedgerOptionKey] = "false"
 	common.OptionMap["DataExportInterval"] = strconv.Itoa(common.DataExportInterval)
 	common.OptionMap["DataExportDefaultTime"] = common.DataExportDefaultTime
 	common.OptionMap["DefaultCollapseSidebar"] = strconv.FormatBool(common.DefaultCollapseSidebar)
@@ -835,6 +837,9 @@ func updateOptionMapLocked(key string, value string) (err error) {
 		err = setting.UpdateModelRequestTokenLimitGroupByJSONString(value)
 	case "RetryTimes":
 		common.RetryTimes, _ = strconv.Atoi(value)
+	// UNIFYAPI-FORK: shadow balance ledger switch.
+	case BalanceLedgerOptionKey:
+		SetBalanceLedgerSwitch(value)
 	// UNIFYAPI-FORK: a row written straight into the database skips the
 	// save-time check, so a value that would not have been accepted there
 	// leaves retention off, never on with a short window.

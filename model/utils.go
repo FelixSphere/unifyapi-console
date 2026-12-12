@@ -72,10 +72,16 @@ func batchUpdate() {
 
 	common.SysLog("batch update started")
 	stores := make([]map[int]int, BatchUpdateTypeCount)
+	var userQuotaLedger map[int][]BalanceLedgerEntry
 	for i := 0; i < BatchUpdateTypeCount; i++ {
 		batchUpdateLocks[i].Lock()
 		stores[i] = batchUpdateStores[i]
 		batchUpdateStores[i] = make(map[int]int)
+		// UNIFYAPI-FORK: the ledger rows of the user deltas leave the store
+		// under the same lock as the deltas; see unifyapi_balance_ledger.go.
+		if i == BatchUpdateTypeUserQuota {
+			userQuotaLedger = takeBatchUserQuotaLedger()
+		}
 		batchUpdateLocks[i].Unlock()
 	}
 
@@ -115,7 +121,7 @@ func batchUpdate() {
 		userIDs[key] = struct{}{}
 	}
 	for key := range userIDs {
-		updateUserQuotaUsedQuotaAndRequestCount(key, userQuotaStore[key], usedQuotaStore[key], requestCountStore[key])
+		updateUserQuotaUsedQuotaAndRequestCount(key, userQuotaStore[key], usedQuotaStore[key], requestCountStore[key], userQuotaLedger[key]) // UNIFYAPI-FORK: ledger rows
 	}
 	common.SysLog("batch update finished")
 }

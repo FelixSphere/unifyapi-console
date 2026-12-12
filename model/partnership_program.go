@@ -940,15 +940,20 @@ func (user *User) InsertForPartnershipWithTx(tx *gorm.DB, code string) (int, err
 			user.TenantId = poolTenantId
 			pooledCredit, user.Quota = user.Quota, 0
 		}
-		if err := tx.Create(user).Error; err != nil {
+		// UNIFYAPI-FORK: shadow balance ledger. Signup credit and program
+		// grant arrive as one amount, on the login's row or in the wallet.
+		ltx := WithLedger(tx, LedgerFor(LedgerReasonPartnership, "partnership_program", offer.Program.Id))
+		if err := ltx.Create(user).Error; err != nil {
 			return err
 		}
 		if poolTenantId != 0 {
 			if pooledCredit != 0 {
-				if err := tx.Model(&Tenant{}).Where("id = ?", poolTenantId).
-					Update("quota", gorm.Expr("quota + ?", pooledCredit)).Error; err != nil {
+				pooled := ltx.Model(&Tenant{}).Where("id = ?", poolTenantId).
+					Update("quota", gorm.Expr("quota + ?", pooledCredit))
+				if err := pooled.Error; err != nil {
 					return err
 				}
+				recordBillingEntityChange(ltx, BillingEntity{UserId: user.Id, TenantId: poolTenantId}, int64(pooledCredit), pooled.RowsAffected, nil)
 			}
 			if err := claimTeamTenantOwner(tx, poolTenantId, user.Id); err != nil {
 				return err

@@ -509,7 +509,17 @@ func inviteUser(inviterId int) (err error) {
 	user.AffCount++
 	user.AffQuota += common.QuotaForInviter
 	user.AffHistoryQuota += common.QuotaForInviter
-	return DB.Save(user).Error
+	// UNIFYAPI-FORK: Save writes every column, quota included, with the value
+	// read above; a charge landing in between is overwritten. The ledger
+	// records what the row actually went from and to.
+	return ledgerTransaction(WithLedger(DB, LedgerFor(LedgerReasonInviteReward, "user", inviterId)), func(tx *gorm.DB) error {
+		before, haveBefore := lockedLedgerBalance(tx, LedgerAccountUser, user.Id)
+		if err := tx.Save(user).Error; err != nil {
+			return err
+		}
+		ledgerSetBalance(tx, LedgerAccountUser, user.Id, before, haveBefore, int64(user.Quota))
+		return nil
+	})
 }
 
 func (user *User) TransferAffQuotaToQuota(quota int) error {
@@ -542,7 +552,7 @@ func (user *User) TransferAffQuotaToQuota(quota int) error {
 	if err := tx.Model(&User{}).Where("id = ?", user.Id).Update("aff_quota", user.AffQuota).Error; err != nil {
 		return err
 	}
-	if _, err := IncreaseUserQuotaWithTx(tx, user.Id, quota); err != nil {
+	if _, err := IncreaseUserQuotaWithTx(WithLedger(tx, LedgerFor(LedgerReasonAffTransfer, "user", user.Id)), user.Id, quota); err != nil { // UNIFYAPI-FORK: ledger reason
 		return err
 	}
 
@@ -673,7 +683,7 @@ func (user *User) finishInsertWithInitialQuota(inviterId int, initialQuota int, 
 	}
 	if inviterId != 0 && operation_setting.IsPaymentComplianceConfirmed() {
 		if common.QuotaForInvitee > 0 {
-			_ = IncreaseUserQuota(user.Id, common.QuotaForInvitee, true)
+			_ = IncreaseUserQuotaFor(LedgerFor(LedgerReasonInviteReward, "inviter", inviterId), user.Id, common.QuotaForInvitee, true) // UNIFYAPI-FORK: ledger reason
 			RecordLog(user.Id, LogTypeSystem, fmt.Sprintf("使用邀请码赠送 %s", logger.LogQuota(common.QuotaForInvitee)))
 		}
 		if common.QuotaForInviter > 0 {
@@ -749,7 +759,7 @@ func (user *User) finalizeOAuthUserCreationWithInitialQuota(inviterId int, initi
 	}
 	if inviterId != 0 && operation_setting.IsPaymentComplianceConfirmed() {
 		if common.QuotaForInvitee > 0 {
-			_ = IncreaseUserQuota(user.Id, common.QuotaForInvitee, true)
+			_ = IncreaseUserQuotaFor(LedgerFor(LedgerReasonInviteReward, "inviter", inviterId), user.Id, common.QuotaForInvitee, true) // UNIFYAPI-FORK: ledger reason
 			RecordLog(user.Id, LogTypeSystem, fmt.Sprintf("使用邀请码赠送 %s", logger.LogQuota(common.QuotaForInvitee)))
 		}
 		if common.QuotaForInviter > 0 {
@@ -962,6 +972,9 @@ func (user *User) HardDelete() error {
 		if err := deleteUserAuthenticationData(tx, user.Id); err != nil {
 			return err
 		}
+		// UNIFYAPI-FORK: the balance leaves with the row and is recorded
+		// nowhere else, so the ledger closes the account first.
+		recordLedgerClosing(WithLedger(tx, LedgerFor(LedgerReasonAccountDeleted, "user", user.Id)), LedgerAccountUser, user.Id)
 		return tx.Unscoped().Delete(user).Error
 	})
 	if err != nil {
@@ -1314,6 +1327,12 @@ func GetUserSetting(id int, fromDB bool) (settingMap dto.UserSetting, err error)
 }
 
 func IncreaseUserQuota(id int, quota int, db bool) (err error) {
+	return IncreaseUserQuotaFor(LedgerMeta{}, id, quota, db)
+}
+
+// IncreaseUserQuotaFor is IncreaseUserQuota with the reason, for the shadow
+// balance ledger. UNIFYAPI-FORK: see unifyapi_balance_ledger.go.
+func IncreaseUserQuotaFor(meta LedgerMeta, id int, quota int, db bool) (err error) {
 	if quota < 0 {
 		return errors.New("quota 不能为负数！")
 	}
@@ -1322,7 +1341,7 @@ func IncreaseUserQuota(id int, quota int, db bool) (err error) {
 		return err
 	}
 	if entity.IsTenant() {
-		if err := adjustBillingQuota(entity, quota); err != nil { // UNIFYAPI-FORK: retried, see settlement_outbox.go
+		if err := adjustBillingQuota(entity, quota, meta); err != nil { // UNIFYAPI-FORK: retried, see settlement_outbox.go
 			return err
 		}
 		_ = invalidateBillingQuotaCache(entity)
@@ -1335,21 +1354,32 @@ func IncreaseUserQuota(id int, quota int, db bool) (err error) {
 		}
 	})
 	if !db && common.BatchUpdateEnabled {
-		addNewRecord(BatchUpdateTypeUserQuota, id, quota)
+		addUserQuotaBatchRecord(id, quota, meta) // UNIFYAPI-FORK: carries the ledger row with the delta
 		return nil
 	}
-	return increaseUserQuota(id, quota)
+	return increaseUserQuota(id, quota, meta)
 }
 
-func increaseUserQuota(id int, quota int) (err error) {
-	err = DB.Model(&User{}).Where("id = ?", id).Update("quota", gorm.Expr("quota + ?", quota)).Error
-	if err != nil {
-		return err
-	}
-	return err
+func increaseUserQuota(id int, quota int, meta LedgerMeta) (err error) {
+	// UNIFYAPI-FORK: shadow balance ledger; with the switch off this is the
+	// same single statement on DB.
+	return ledgerTransaction(WithLedger(DB, meta), func(tx *gorm.DB) error {
+		result := tx.Model(&User{}).Where("id = ?", id).Update("quota", gorm.Expr("quota + ?", quota))
+		if result.Error != nil {
+			return result.Error
+		}
+		recordBillingEntityChange(tx, BillingEntity{UserId: id}, int64(quota), result.RowsAffected, nil)
+		return nil
+	})
 }
 
 func DecreaseUserQuota(id int, quota int, db bool) (err error) {
+	return DecreaseUserQuotaFor(LedgerMeta{}, id, quota, db)
+}
+
+// DecreaseUserQuotaFor is DecreaseUserQuota with the reason, for the shadow
+// balance ledger. UNIFYAPI-FORK: see unifyapi_balance_ledger.go.
+func DecreaseUserQuotaFor(meta LedgerMeta, id int, quota int, db bool) (err error) {
 	if quota < 0 {
 		return errors.New("quota 不能为负数！")
 	}
@@ -1358,7 +1388,7 @@ func DecreaseUserQuota(id int, quota int, db bool) (err error) {
 		return err
 	}
 	if entity.IsTenant() {
-		if err := adjustBillingQuota(entity, -quota); err != nil { // UNIFYAPI-FORK: retried, see settlement_outbox.go
+		if err := adjustBillingQuota(entity, -quota, meta); err != nil { // UNIFYAPI-FORK: retried, see settlement_outbox.go
 			return err
 		}
 		_ = invalidateBillingQuotaCache(entity)
@@ -1371,18 +1401,22 @@ func DecreaseUserQuota(id int, quota int, db bool) (err error) {
 		}
 	})
 	if !db && common.BatchUpdateEnabled {
-		addNewRecord(BatchUpdateTypeUserQuota, id, -quota)
+		addUserQuotaBatchRecord(id, -quota, meta) // UNIFYAPI-FORK: carries the ledger row with the delta
 		return nil
 	}
-	return decreaseUserQuota(id, quota)
+	return decreaseUserQuota(id, quota, meta)
 }
 
-func decreaseUserQuota(id int, quota int) (err error) {
-	err = DB.Model(&User{}).Where("id = ?", id).Update("quota", gorm.Expr("quota - ?", quota)).Error
-	if err != nil {
-		return err
-	}
-	return err
+func decreaseUserQuota(id int, quota int, meta LedgerMeta) (err error) {
+	// UNIFYAPI-FORK: shadow balance ledger, as in increaseUserQuota.
+	return ledgerTransaction(WithLedger(DB, meta), func(tx *gorm.DB) error {
+		result := tx.Model(&User{}).Where("id = ?", id).Update("quota", gorm.Expr("quota - ?", quota))
+		if result.Error != nil {
+			return result.Error
+		}
+		recordBillingEntityChange(tx, BillingEntity{UserId: id}, -int64(quota), result.RowsAffected, nil)
+		return nil
+	})
 }
 
 func DeltaUpdateUserQuota(id int, delta int) (err error) {
@@ -1448,8 +1482,12 @@ func updateUserUsedQuotaAndRequestCount(id int, quota int, count int) {
 	//}
 }
 
-func updateUserQuotaUsedQuotaAndRequestCount(id int, quota int, usedQuota int, requestCount int) {
+func updateUserQuotaUsedQuotaAndRequestCount(id int, quota int, usedQuota int, requestCount int, ledger []BalanceLedgerEntry) {
 	if quota == 0 && usedQuota == 0 && requestCount == 0 {
+		// UNIFYAPI-FORK: deltas that cancelled out still happened.
+		if len(ledger) > 0 && BalanceLedgerEnabled() {
+			insertLedgerEntries(DB, ledger)
+		}
 		return
 	}
 	// UNIFYAPI-FORK: a delta queued while the login had no wallet goes where
@@ -1458,25 +1496,35 @@ func updateUserQuotaUsedQuotaAndRequestCount(id int, quota int, usedQuota int, r
 	// them there. See unifyapi_wallet_move_cache.go.
 	if quota != 0 {
 		if entity, err := resolveBillingEntityForWrite(id); err == nil && entity.IsTenant() {
-			if err := adjustBillingQuota(entity, quota); err != nil {
+			// UNIFYAPI-FORK: the queued ledger rows go with the delta.
+			if err := flushBatchedQuotaToWallet(entity, quota, ledger); err != nil {
 				common.SysError(fmt.Sprintf("failed to batch update wallet %d for user %d: %v", entity.TenantId, id, err))
 			} else {
 				_ = invalidateBillingQuotaCache(entity)
 			}
-			quota = 0
+			quota, ledger = 0, nil
 			if usedQuota == 0 && requestCount == 0 {
 				return
 			}
 		}
 	}
 
-	err := DB.Model(&User{}).Where("id = ?", id).Updates(
-		map[string]interface{}{
-			"quota":         gorm.Expr("quota + ?", quota),
-			"used_quota":    gorm.Expr("used_quota + ?", usedQuota),
-			"request_count": gorm.Expr("request_count + ?", requestCount),
-		},
-	).Error
+	// UNIFYAPI-FORK: the ledger rows of these deltas commit with them; see
+	// flushUserBatchWithLedger. Without rows this is the original statement.
+	err := flushUserBatchWithLedger(ledger, func(tx *gorm.DB) (int64, error) {
+		if quota == 0 {
+			// "quota + 0" moves no balance; tell the unledgered-write check so.
+			tx = WithLedger(tx, LedgerMeta{Reason: LedgerReasonUnclassified})
+		}
+		result := tx.Model(&User{}).Where("id = ?", id).Updates(
+			map[string]interface{}{
+				"quota":         gorm.Expr("quota + ?", quota),
+				"used_quota":    gorm.Expr("used_quota + ?", usedQuota),
+				"request_count": gorm.Expr("request_count + ?", requestCount),
+			},
+		)
+		return result.RowsAffected, result.Error
+	})
 	if err != nil {
 		common.SysLog("failed to batch update user quota, used quota and request count: " + err.Error())
 	}

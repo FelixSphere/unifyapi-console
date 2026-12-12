@@ -198,9 +198,19 @@ func reattachWalletTx(tx *gorm.DB, user User, group string) error {
 	if err := bumpWalletMoveAuthVersionTx(tx, user.Id); err != nil {
 		return err
 	}
-	if err := CreateTenantWithTx(tx, solo); err != nil {
+	// UNIFYAPI-FORK: shadow balance ledger. The new wallet's opening balance
+	// is ledgered by the insert; the user row's move to 0 from the value read
+	// under lock above, here.
+	ltx := WithLedger(tx, LedgerFor(LedgerReasonWalletMove, "user", user.Id))
+	if err := CreateTenantWithTx(ltx, solo); err != nil {
 		return err
 	}
 	placed["tenant_id"] = solo.Id
-	return tx.Model(&User{}).Where("id = ?", user.Id).Updates(placed).Error
+	if err := ltx.Model(&User{}).Where("id = ?", user.Id).Updates(placed).Error; err != nil {
+		return err
+	}
+	if _, moved := placed["quota"]; moved {
+		ledgerSetBalance(ltx, LedgerAccountUser, user.Id, int64(solo.Quota), true, 0)
+	}
+	return nil
 }

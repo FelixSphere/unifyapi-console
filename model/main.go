@@ -195,6 +195,14 @@ func InitDB() (err error) {
 			db = db.Debug()
 		}
 		DB = db
+		// UNIFYAPI-FORK: the shadow balance ledger's GORM callbacks, registered
+		// here, before any goroutine queries the database: GORM recompiles its
+		// callback chain on registration, which would race with queries
+		// already in flight. Inert while BalanceLedgerEnabled is off. See
+		// unifyapi_balance_ledger.go.
+		if err := RegisterBalanceLedgerCallbacks(DB); err != nil {
+			common.SysError("balance ledger: callbacks not registered: " + err.Error())
+		}
 		// MySQL charset/collation startup check: ensure Chinese-capable charset
 		if common.UsingMainDatabase(common.DatabaseTypeMySQL) {
 			if err := checkMySQLChineseSupport(DB); err != nil {

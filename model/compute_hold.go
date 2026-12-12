@@ -171,7 +171,7 @@ func CreateComputeHold(hold ComputeHold, token *Token, now int64) (*ComputeHold,
 		if err := tx.Create(&hold).Error; err != nil {
 			return err
 		}
-		entity, err = tryDecreaseUserQuotaWithTx(tx, hold.UserId, hold.Quota)
+		entity, err = tryDecreaseUserQuotaWithTx(WithLedger(tx, LedgerFor(LedgerReasonComputeHold, "compute_hold", hold.HoldId)), hold.UserId, hold.Quota) // UNIFYAPI-FORK: ledger reason
 		return err
 	})
 	if err != nil {
@@ -258,7 +258,7 @@ func SettleComputeHold(holdId string, event ComputeSettlement, final bool, now i
 			return err
 		}
 		if released > 0 {
-			if entity, err = adjustBillingQuotaWithTx(tx, hold.UserId, released); err != nil {
+			if entity, err = adjustBillingQuotaWithTx(WithLedger(tx, LedgerFor(LedgerReasonComputeSettle, "compute_hold", hold.HoldId)), hold.UserId, released); err != nil { // UNIFYAPI-FORK: ledger reason
 				return err
 			}
 		}
@@ -391,7 +391,7 @@ func ExtendComputeHold(holdId string, extendId string, additional int, token *To
 		}); err != nil {
 			return err
 		}
-		if entity, err = tryDecreaseUserQuotaWithTx(tx, hold.UserId, additional); err != nil {
+		if entity, err = tryDecreaseUserQuotaWithTx(WithLedger(tx, LedgerFor(LedgerReasonComputeHold, "compute_extension", extendId)), hold.UserId, additional); err != nil { // UNIFYAPI-FORK: ledger reason
 			return err
 		}
 		remain, err := getBillingQuotaFromDB(tx, entity)
@@ -458,7 +458,7 @@ func ReleaseComputeHold(holdId string, now int64) (*ComputeHold, error) {
 			return err
 		}
 		if remainder > 0 {
-			if entity, err = adjustBillingQuotaWithTx(tx, hold.UserId, remainder); err != nil {
+			if entity, err = adjustBillingQuotaWithTx(WithLedger(tx, LedgerFor(LedgerReasonComputeSettle, "compute_hold", hold.HoldId)), hold.UserId, remainder); err != nil { // UNIFYAPI-FORK: ledger reason
 				return err
 			}
 			moved = true
@@ -505,7 +505,7 @@ func ExpireComputeHold(holdId string, now int64) (bool, error) {
 			return err
 		}
 		if remainder > 0 {
-			if entity, err = adjustBillingQuotaWithTx(tx, hold.UserId, remainder); err != nil {
+			if entity, err = adjustBillingQuotaWithTx(WithLedger(tx, LedgerFor(LedgerReasonComputeSettle, "compute_hold", hold.HoldId)), hold.UserId, remainder); err != nil { // UNIFYAPI-FORK: ledger reason
 				return err
 			}
 		}

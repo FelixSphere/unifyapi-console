@@ -175,7 +175,7 @@ func Redeem(key string, userId int) (quota int, err error) {
 		if result.RowsAffected == 0 {
 			return errors.New("该兑换码已被使用")
 		}
-		_, err = IncreaseUserQuotaWithTx(tx, userId, redemption.Quota)
+		_, err = IncreaseUserQuotaWithTx(WithLedger(tx, LedgerFor(LedgerReasonRedemption, "redemption", redemption.Id)), userId, redemption.Quota) // UNIFYAPI-FORK: ledger reason
 		return err
 	})
 	if err != nil {
