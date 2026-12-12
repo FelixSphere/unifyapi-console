@@ -169,8 +169,7 @@ func BackfillCustomerPools(dryRun bool) (*CustomerPoolBackfillResult, error) {
 		}
 	}
 	for _, member := range moved {
-		_ = invalidateUserCache(member.UserId)
-		_ = invalidateBillingQuotaCache(BillingEntity{UserId: member.UserId, TenantId: member.TenantId})
+		publishWalletMove(member.UserId, member.TenantId) // UNIFYAPI-FORK: see unifyapi_wallet_move_cache.go
 	}
 	return result, nil
 }

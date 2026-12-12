@@ -230,6 +230,10 @@ func EnsureTenantForUserTx(tx *gorm.DB, userId int) (*Tenant, error) {
 		Quota:   user.Quota,
 		Group:   user.Group,
 	}
+	// UNIFYAPI-FORK: see unifyapi_wallet_move_cache.go.
+	if err := fenceWalletMoveTx(tx, user.Id); err != nil {
+		return nil, err
+	}
 	if err := CreateTenantWithTx(tx, tenant); err != nil {
 		return nil, err
 	}
@@ -258,9 +262,11 @@ func EnsureTenantForUser(userId int) (*Tenant, error) {
 	if err != nil {
 		return nil, err
 	}
-	_ = invalidateUserCache(userId)
+	// UNIFYAPI-FORK: see unifyapi_wallet_move_cache.go.
 	if tenant != nil {
-		_ = invalidateBillingQuotaCache(BillingEntity{UserId: userId, TenantId: tenant.Id})
+		publishWalletMove(userId, tenant.Id)
+	} else {
+		_ = invalidateUserCache(userId)
 	}
 	return tenant, nil
 }
@@ -290,6 +296,10 @@ func AddUserToTenant(userId int, tenantId int) error {
 		if err := tx.First(&tenant, "id = ?", tenantId).Error; err != nil {
 			return err
 		}
+		// UNIFYAPI-FORK: see unifyapi_wallet_move_cache.go.
+		if err := fenceWalletMoveTx(tx, userId); err != nil {
+			return err
+		}
 		if user.Quota != 0 {
 			if err := tx.Model(&Tenant{}).Where("id = ?", tenantId).
 				Update("quota", gorm.Expr("quota + ?", user.Quota)).Error; err != nil {
@@ -302,8 +312,7 @@ func AddUserToTenant(userId int, tenantId int) error {
 	if err != nil {
 		return err
 	}
-	_ = invalidateUserCache(userId)
-	_ = invalidateBillingQuotaCache(BillingEntity{UserId: userId, TenantId: tenantId})
+	publishWalletMove(userId, tenantId) // UNIFYAPI-FORK: see unifyapi_wallet_move_cache.go
 	return nil
 }
 

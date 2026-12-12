@@ -1317,7 +1317,7 @@ func IncreaseUserQuota(id int, quota int, db bool) (err error) {
 	if quota < 0 {
 		return errors.New("quota 不能为负数！")
 	}
-	entity, err := ResolveBillingEntity(id)
+	entity, err := resolveBillingEntityForWrite(id) // UNIFYAPI-FORK: not the cached wallet, see unifyapi_wallet_move_cache.go
 	if err != nil {
 		return err
 	}
@@ -1353,7 +1353,7 @@ func DecreaseUserQuota(id int, quota int, db bool) (err error) {
 	if quota < 0 {
 		return errors.New("quota 不能为负数！")
 	}
-	entity, err := ResolveBillingEntity(id)
+	entity, err := resolveBillingEntityForWrite(id) // UNIFYAPI-FORK: not the cached wallet, see unifyapi_wallet_move_cache.go
 	if err != nil {
 		return err
 	}

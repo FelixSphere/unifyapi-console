@@ -99,6 +99,9 @@ type PartnershipConnectionResult struct {
 	ProgramCode  string `json:"program_code"`
 	ProgramGroup string `json:"program_group"`
 	UserGroup    string `json:"user_group"`
+	// UNIFYAPI-FORK: the login was moved into the customer's wallet, which
+	// advanced its AuthVersion; see unifyapi_wallet_move_cache.go.
+	WalletMoved bool `json:"-"`
 }
 
 type PartnershipOffer struct {
@@ -702,6 +705,7 @@ func GetActivePartnershipOfferByCode(code string) (*PartnershipOffer, error) {
 // customer invoice owner.
 func ConnectExistingUserToPartnership(userId int, code string) (*PartnershipConnectionResult, error) {
 	var connection PartnershipConnectionResult
+	movedInto := 0 // UNIFYAPI-FORK: see unifyapi_wallet_move_cache.go
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		var user User
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&user, userId).Error; err != nil {
@@ -725,6 +729,10 @@ func ConnectExistingUserToPartnership(userId int, code string) (*PartnershipConn
 			if err := claimTeamTenantOwner(tx, poolTenantId, user.Id); err != nil {
 				return err
 			}
+			// UNIFYAPI-FORK: JoinCustomerPoolTx returns early for a login
+			// already in this wallet.
+			connection.WalletMoved = user.TenantId != poolTenantId
+			movedInto = poolTenantId
 		}
 		var enrollment PartnershipEnrollment
 		err = tx.Where("program_id = ? AND user_id = ?", offer.Program.Id, user.Id).First(&enrollment).Error
@@ -740,9 +748,15 @@ func ConnectExistingUserToPartnership(userId int, code string) (*PartnershipConn
 		connection = PartnershipConnectionResult{
 			Status: PartnershipStatusConnectedExisting, ProgramCode: offer.Program.Code,
 			ProgramGroup: offer.CustomerGroup, UserGroup: user.Group,
+			WalletMoved: connection.WalletMoved,
 		}
 		return nil
 	})
+	// UNIFYAPI-FORK: this path never cleared the login's cache, so the old
+	// wallet kept being served from it; see unifyapi_wallet_move_cache.go.
+	if err == nil && connection.WalletMoved {
+		publishWalletMove(userId, movedInto)
+	}
 	return &connection, err
 }
 

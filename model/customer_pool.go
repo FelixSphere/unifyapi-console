@@ -54,6 +54,7 @@ func JoinCustomerPoolTx(tx *gorm.DB, userId, tenantId int) error {
 	}
 
 	carried := user.Quota
+	var solo Tenant
 	if user.TenantId != 0 {
 		var members int64
 		if err := tx.Model(&User{}).Where("tenant_id = ?", user.TenantId).
@@ -63,11 +64,16 @@ func JoinCustomerPoolTx(tx *gorm.DB, userId, tenantId int) error {
 		if members > 1 {
 			return fmt.Errorf("%w: tenant %d has %d members", ErrAlreadyInAnotherPool, user.TenantId, members)
 		}
-		var solo Tenant
 		if err := lockForUpdate(tx).First(&solo, user.TenantId).Error; err != nil {
 			return err
 		}
 		carried += solo.Quota
+	}
+	// UNIFYAPI-FORK: past the last refusal; see unifyapi_wallet_move_cache.go.
+	if err := fenceWalletMoveTx(tx, user.Id); err != nil {
+		return err
+	}
+	if user.TenantId != 0 {
 		if solo.Quota != 0 {
 			if err := tx.Model(&Tenant{}).Where("id = ?", solo.Id).
 				Update("quota", 0).Error; err != nil {
@@ -95,8 +101,7 @@ func JoinCustomerPool(userId, tenantId int) error {
 	}); err != nil {
 		return err
 	}
-	_ = invalidateUserCache(userId)
-	_ = invalidateBillingQuotaCache(BillingEntity{UserId: userId, TenantId: tenantId})
+	publishWalletMove(userId, tenantId) // UNIFYAPI-FORK: see unifyapi_wallet_move_cache.go
 	return nil
 }
 

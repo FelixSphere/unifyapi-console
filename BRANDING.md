@@ -859,3 +859,25 @@ per model), `relaykit/dto/channel_settings.go`,
 `features/channels/types.ts`, `lib/channel-utils.ts`,
 `components/channels-columns.tsx` and all seven locale files (one string).
 No schema change.
+
+### Wallet moves and the cached wallet (unreleased)
+
+The Redis user hash carries `tenant_id`, and `ResolveBillingEntity` read it.
+A login moved into a wallet kept its cached `tenant_id = 0` until the hash
+expired (or longer, when a request that had read the row before the move
+wrote it back), and in that window `IncreaseUserQuota` / `DecreaseUserQuota`
+settled and refunded on the login's own `users.quota` while the reservation,
+resolved from the database, came out of the wallet.
+`model/unifyapi_wallet_move_cache.go`: the two balance writers resolve the
+wallet from the database (`resolveBillingEntityForWrite`); every wallet move
+(`JoinCustomerPoolTx`, `EnsureTenantForUserTx`, `AddUserToTenant`, a login
+leaving a shared wallet) advances the login's AuthVersion in its transaction,
+which makes every older cached hash unreadable and refuses a late write-back,
+and after commit publishes the new version and drops the hashes. A logged-in
+login that joins a customer through `POST /api/partnership/:code/connect`
+keeps its current session with a rotated token (`auth` in the response); its
+other sessions end, as after any security change. Existing balances are not
+touched. Touch points, all marked `UNIFYAPI-FORK`: `model/user.go`,
+`model/customer_pool.go`, `model/tenant.go`, `model/customer_wallet.go`,
+`model/customer_pool_migration.go`, `model/partnership_program.go`,
+`controller/partnership_program.go`.
