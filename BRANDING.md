@@ -826,8 +826,11 @@ new paths on the same inputs.
   next to `"<channelId>"`, e.g. `{"412":0.7,"412:claude-opus-4-1":0.6}`; the
   model key wins for that model (the logged model name, which is the
   requested one; a name logged as `<model>-nothinking` falls back to the
-  `<model>` key). Reconcile, statements, alerts and the credit-pool drawdown
-  resolve it through `ratio_setting.GetChannelModelCostRatio`. Customer
+  `<model>` key). Reconcile, statements and alerts resolve it through
+  `ratio_setting.GetChannelModelCostRatio`. The credit-pool drawdown does
+  not: a supplier credit lot's rate is written under the channel key
+  (`model/credit_lot.go`), so reservation and settlement read the channel's
+  own ratio only. Customer
   billing still never reads it. Saving the upstream cost screen keeps model
   keys it does not show; remove one by writing the option.
 - **Overrides.** No code change: `param_override` operations already take
@@ -851,7 +854,6 @@ per model), `model/log.go` (tokens counted under the requested model),
 `service/unifyapi_channel_admission.go`, `middleware/distributor.go` (admission
 per model), `relaykit/dto/channel_settings.go`,
 `setting/ratio_setting/unifyapi_channel_cost.go`, `service/statement.go`,
-`service/billing_session.go`, `service/funding_source.go`,
 `controller/reconcile.go`, `controller/channel.go`,
 `controller/channel_authz.go` (`model_vendor` is read-only), and in `web/`
 `features/channels/types.ts`, `lib/channel-utils.ts`,

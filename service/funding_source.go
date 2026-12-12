@@ -70,8 +70,7 @@ func (p *PromoFunding) Settle(delta int) error {
 		return nil
 	}
 	actualCustomer := p.preConsumed + int64(delta)
-	// UNIFYAPI-FORK: per model, resolved as NewBillingSession resolves it.
-	p.costRatio = ratio_setting.GetChannelModelCostRatio(p.relayInfo.ChannelId, p.relayInfo.OriginModelName)
+	p.costRatio = ratio_setting.GetChannelCostRatio(p.relayInfo.ChannelId)
 	actualPool := model.CreditPoolCostQuota(actualCustomer, p.customerRatio, p.costRatio)
 	if err := model.SettleCreditPoolReservationAtCost(p.reservationId, p.relayInfo.ChannelId, actualCustomer, actualPool, p.costRatio); err != nil {
 		return err

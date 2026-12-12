@@ -47,9 +47,11 @@ func GetChannelCostRatio(channelID int) float64 {
 // UNIFYAPI-FORK: a channel that serves several models of one vendor can pay a
 // different rate per model, so a key "<channelId>:<model>" takes precedence
 // over "<channelId>" for that model. The model is the name the request was
-// logged under (the name the client asked for). Everything that costs a
-// request -- reconcile, statements, alerts, credit-pool drawdown -- resolves
-// through GetChannelModelCostRatio, so they cannot disagree.
+// logged under (the name the client asked for). Reconcile, statements and
+// alerts resolve through GetChannelModelCostRatio, so they cannot disagree.
+// The credit-pool drawdown deliberately does not: a supplier credit lot's
+// rate is written under the channel key (model/credit_lot.go) and must not be
+// overridden by a model key.
 
 // ChannelModelCostRatioKey is the option key for one model on one channel.
 func ChannelModelCostRatioKey(channelID int, model string) string {

@@ -399,8 +399,7 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 
 	if relayInfo.CreditPoolId > 0 && relayInfo.CreditGrantId > 0 {
 		customerRatio := relayInfo.PriceData.GroupRatioInfo.GroupRatio
-		// UNIFYAPI-FORK: a "<channel>:<model>" cost entry wins over the channel's.
-		costRatio := ratio_setting.GetChannelModelCostRatio(relayInfo.ChannelId, relayInfo.OriginModelName)
+		costRatio := ratio_setting.GetChannelCostRatio(relayInfo.ChannelId)
 		session := &BillingSession{
 			relayInfo: relayInfo,
 			funding: &PromoFunding{
