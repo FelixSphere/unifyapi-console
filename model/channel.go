@@ -64,6 +64,10 @@ type Channel struct {
 
 	// cache info
 	Keys []string `json:"-" gorm:"-"`
+
+	// UNIFYAPI-FORK: the vendor of the channel's models, filled in for the
+	// admin channel list only (controller/channel.go). Never stored.
+	ModelVendor string `json:"model_vendor,omitempty" gorm:"-"`
 }
 
 type ChannelInfo struct {

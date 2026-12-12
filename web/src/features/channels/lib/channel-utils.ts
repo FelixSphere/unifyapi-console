@@ -123,6 +123,46 @@ export function getChannelTypeIcon(type: number): string {
   return TYPE_TO_ICON[type] || 'OpenAI'
 }
 
+// UNIFYAPI-FORK: the Lobe icon of the vendor whose models a channel serves,
+// keyed by the vendor ids the server sends as model_vendor
+// (service/unifyapi_channel_model_vendor.go). Null for "mixed", for a vendor
+// without an icon and for an unknown one, so the caller falls back to the
+// channel type's icon.
+const MODEL_VENDOR_TO_ICON: Record<string, string> = {
+  anthropic: 'Claude',
+  openai: 'OpenAI',
+  google: 'Gemini',
+  zai: 'Zhipu',
+  moonshotai: 'Moonshot',
+  deepseek: 'DeepSeek',
+  alibaba: 'Qwen',
+  minimax: 'Minimax',
+  xai: 'XAI',
+  bytedance: 'Doubao',
+}
+
+export const MIXED_MODEL_VENDOR = 'mixed'
+
+export function getChannelModelVendorIcon(
+  modelVendor: string | null | undefined
+): string | null {
+  if (!modelVendor) return null
+  return MODEL_VENDOR_TO_ICON[modelVendor] ?? null
+}
+
+/**
+ * The icon a channel row shows: its models' vendor when they share one,
+ * otherwise its API type's.
+ */
+export function getChannelDisplayIcon(
+  channel: Pick<Channel, 'type' | 'model_vendor'>
+): string {
+  return (
+    getChannelModelVendorIcon(channel.model_vendor) ??
+    getChannelTypeIcon(channel.type)
+  )
+}
+
 // ============================================================================
 // Status Utilities
 // ============================================================================

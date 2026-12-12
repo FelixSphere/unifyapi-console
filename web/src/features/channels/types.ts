@@ -59,6 +59,9 @@ export const channelSchema = z.object({
   // UNIFYAPI-BRAND: per-channel upstream quota. null/0 means unlimited.
   rate_limit_rpm: z.number().nullish(),
   rate_limit_tpm: z.number().nullish(),
+  // UNIFYAPI-FORK: the vendor of the channel's models ("mixed" when they
+  // disagree), sent by the list endpoints only.
+  model_vendor: z.string().nullish(),
   auto_ban: z.number().nullish(),
   other_info: z.string().default(''),
   tag: z.string().nullish(),
