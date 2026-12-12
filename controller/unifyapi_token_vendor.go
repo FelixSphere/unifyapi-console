@@ -49,7 +49,7 @@ func GetSelfTokenVendors(c *gin.Context) {
 		"message": "",
 		"data": gin.H{
 			"vendors":            tokenVendorOffers(userGroup),
-			"all_models_allowed": service.MayCreateAllModelsKey(userGroup),
+			"all_models_allowed": service.MayCreateAllModelsKey(userGroup, c.GetInt("role")),
 		},
 	})
 }
@@ -87,7 +87,7 @@ func resolveTokenVendor(c *gin.Context, userGroup string, creating bool, current
 		if !creating && current == "" {
 			return "", true
 		}
-		if !service.MayCreateAllModelsKey(userGroup) {
+		if !service.MayCreateAllModelsKey(userGroup, c.GetInt("role")) {
 			common.ApiErrorI18n(c, i18n.MsgTokenVendorRequired)
 			return "", false
 		}

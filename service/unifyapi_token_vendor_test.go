@@ -11,6 +11,7 @@ package service
 import (
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -70,11 +71,14 @@ func TestTokenVendorAllowsModel(t *testing.T) {
 	assert.True(t, TokenVendorAllowsModel("", "claude-mythos-5-1"))
 }
 
-func TestOnlyTheExemptGroupMayCreateAllModelsKeys(t *testing.T) {
+func TestOnlyUnifyAIAndAdminsMayCreateAllModelsKeys(t *testing.T) {
 	assert.Equal(t, "UnifyAI", TokenVendorExemptGroup)
-	assert.True(t, MayCreateAllModelsKey("UnifyAI"))
+	assert.True(t, MayCreateAllModelsKey("UnifyAI", common.RoleCommonUser), "UnifyAI staff")
+	assert.True(t, MayCreateAllModelsKey("Vip User", common.RoleRootUser), "production's root is in Vip User")
+	assert.True(t, MayCreateAllModelsKey("default", common.RoleAdminUser), "an admin in any group")
 	for _, group := range []string{"default", "Kingdee", "Vip User", "unifyai", ""} {
-		assert.False(t, MayCreateAllModelsKey(group), group)
+		assert.False(t, MayCreateAllModelsKey(group, common.RoleCommonUser), group)
+		assert.False(t, MayCreateAllModelsKey(group, common.RoleGuestUser), group)
 	}
 }
 

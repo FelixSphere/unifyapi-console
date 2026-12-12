@@ -10,6 +10,8 @@ package service
 
 import (
 	"sort"
+
+	"github.com/QuantumNous/new-api/common"
 	"strings"
 
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
@@ -47,8 +49,11 @@ const TokenVendorAnthropicCVP = "anthropic-cvp"
 // group until they are migrated.
 const TokenVendorExemptGroup = "UnifyAI"
 
-func MayCreateAllModelsKey(userGroup string) bool {
-	return userGroup == TokenVendorExemptGroup
+// MayCreateAllModelsKey is the whole exemption: the UnifyAI group, and admin
+// or root logins whatever their group (production's root is in "Vip User" and
+// owns our automation keys; operator decision 2026-12-11).
+func MayCreateAllModelsKey(userGroup string, role int) bool {
+	return userGroup == TokenVendorExemptGroup || role >= common.RoleAdminUser
 }
 
 type TokenVendor struct {

@@ -177,3 +177,37 @@ func TestUpdatingAKeyKeepsOrChangesItsVendorButACustomerCannotClearIt(t *testing
 	require.True(t, update(vendorKey.Id, map[string]any{"vendor": "openai"}).Success)
 	assert.Equal(t, "openai", vendorOf(vendorKey.Id))
 }
+
+// Admin and root logins are exempt whatever their group: production's root is
+// in "Vip User" and owns the automation keys.
+func TestAdminsAndRootMayCreateAllModelsKeysInAnyGroup(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		role  int
+		group string
+		want  bool
+	}{
+		{"root in Vip User", common.RoleRootUser, "Vip User", true},
+		{"admin in default", common.RoleAdminUser, "default", true},
+		{"UnifyAI staff", common.RoleCommonUser, service.TokenVendorExemptGroup, true},
+		{"customer in Vip User", common.RoleCommonUser, "Vip User", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupTokenControllerTestDB(t)
+			routeForTokenVendorTest(t, db, tc.group, "gpt-4o")
+
+			listCtx, listResponse := tokenVendorContext(t, http.MethodGet, nil, tc.group)
+			listCtx.Set("role", tc.role)
+			GetSelfTokenVendors(listCtx)
+			var list tokenVendorList
+			require.NoError(t, common.Unmarshal(listResponse().Data, &list))
+			assert.Equal(t, tc.want, list.AllModelsAllowed)
+
+			ctx, response := tokenVendorContext(t, http.MethodPost,
+				map[string]any{"name": "all", "expired_time": -1, "unlimited_quota": true}, tc.group)
+			ctx.Set("role", tc.role)
+			AddToken(ctx)
+			assert.Equal(t, tc.want, response().Success)
+		})
+	}
+}
