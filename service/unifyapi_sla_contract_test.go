@@ -27,86 +27,106 @@ import (
 func TestClassifySLAContractRowFollowsTheContract(t *testing.T) {
 	consume, failure := model.LogTypeConsume, model.LogTypeError
 	cases := []struct {
-		clause string
-		typ    int
-		other  string
-		want   string
+		clause  string
+		typ     int
+		other   string
+		want    string
+		content string
 	}{
 		// Valid Request
 		{"valid: answered", consume,
-			`{"sla":{"final":true,"status":200,"attempts":1,"upstream_kind":"ok","upstream_status":200,"stream_error":false,"refused_by":null}}`, SLAClassOk},
+			`{"sla":{"final":true,"status":200,"attempts":1,"upstream_kind":"ok","upstream_status":200,"stream_error":false,"refused_by":null}}`, SLAClassOk, ""},
 		{"valid: answered after a retry on another channel", consume,
-			`{"sla":{"final":true,"status":200,"attempts":2,"switched":true,"upstream_kind":"ok","upstream_status":200}}`, SLAClassOk},
+			`{"sla":{"final":true,"status":200,"attempts":2,"switched":true,"upstream_kind":"ok","upstream_status":200}}`, SLAClassOk, ""},
 		{"valid: an in-stream refusal by the model is still an answer", consume,
-			`{"sla":{"final":true,"status":200,"upstream_kind":"ok","upstream_status":200,"stream_error":false},"reject_reason":"refusal"}`, SLAClassOk},
+			`{"sla":{"final":true,"status":200,"upstream_kind":"ok","upstream_status":200,"stream_error":false},"reject_reason":"refusal"}`, SLAClassOk, ""},
 
 		// Valid Request exclusions
 		{"not valid: failed authentication", failure,
-			`{"status_code":401,"error_code":"access_denied","sla":{"final":true,"status":401,"upstream_kind":"not_sent","refused_by":"auth"}}`, SLAClassInvalidAuth},
+			`{"status_code":401,"error_code":"access_denied","sla":{"final":true,"status":401,"upstream_kind":"not_sent","refused_by":"auth"}}`, SLAClassInvalidAuth, ""},
 		{"not valid: arrears", failure,
-			`{"status_code":403,"error_code":"insufficient_user_quota","sla":{"final":true,"status":403,"upstream_kind":"not_sent","refused_by":"balance"}}`, SLAClassInvalidBalance},
+			`{"status_code":403,"error_code":"insufficient_user_quota","sla":{"final":true,"status":403,"upstream_kind":"not_sent","refused_by":"balance"}}`, SLAClassInvalidBalance, ""},
 		{"not valid: incorrect parameters, refused by us", failure,
-			`{"status_code":400,"sla":{"final":true,"status":400,"upstream_kind":"not_sent","refused_by":"bad_request"}}`, SLAClassInvalidRequest},
+			`{"status_code":400,"sla":{"final":true,"status":400,"upstream_kind":"not_sent","refused_by":"bad_request"}}`, SLAClassInvalidRequest, ""},
 		{"not valid: incorrect parameters, refused by the upstream", failure,
-			`{"status_code":400,"sla":{"final":true,"status":400,"upstream_kind":"http_error","upstream_status":400,"refused_by":null}}`, SLAClassInvalidRequest},
+			`{"status_code":400,"sla":{"final":true,"status":400,"upstream_kind":"http_error","upstream_status":400,"refused_by":null}}`, SLAClassInvalidRequest, ""},
 		{"not valid: request too large", failure,
-			`{"status_code":413,"sla":{"final":true,"status":413,"upstream_kind":"http_error","upstream_status":413}}`, SLAClassInvalidRequest},
+			`{"status_code":413,"sla":{"final":true,"status":413,"upstream_kind":"http_error","upstream_status":413}}`, SLAClassInvalidRequest, ""},
 
 		// Failed Request
 		{"failed: upstream 5xx", failure,
-			`{"status_code":502,"sla":{"final":true,"status":502,"attempts":3,"upstream_kind":"http_error","upstream_status":502}}`, SLAClassFailedUpstreamError},
+			`{"status_code":502,"sla":{"final":true,"status":502,"attempts":3,"upstream_kind":"http_error","upstream_status":502}}`, SLAClassFailedUpstreamError, ""},
 		{"failed: upstream timeout", failure,
-			`{"status_code":504,"sla":{"final":true,"status":504,"upstream_kind":"timeout","upstream_status":null}}`, SLAClassFailedUpstreamError},
+			`{"status_code":504,"sla":{"final":true,"status":504,"upstream_kind":"timeout","upstream_status":null}}`, SLAClassFailedUpstreamError, ""},
 		{"failed: upstream unreachable", failure,
-			`{"status_code":500,"sla":{"final":true,"status":500,"upstream_kind":"connect_error","upstream_status":null}}`, SLAClassFailedUpstreamError},
+			`{"status_code":500,"sla":{"final":true,"status":500,"upstream_kind":"connect_error","upstream_status":null}}`, SLAClassFailedUpstreamError, ""},
 		{"failed: upstream answered 200 with nothing usable", failure,
-			`{"status_code":500,"sla":{"final":true,"status":500,"upstream_kind":"bad_response","upstream_status":200}}`, SLAClassFailedUpstreamError},
+			`{"status_code":500,"sla":{"final":true,"status":500,"upstream_kind":"bad_response","upstream_status":200}}`, SLAClassFailedUpstreamError, ""},
 		{"failed (3.3): our supplier's 429 passed on is not the user's limit", failure,
-			`{"status_code":429,"sla":{"final":true,"status":429,"upstream_kind":"http_error","upstream_status":429}}`, SLAClassFailedUpstreamRefused},
+			`{"status_code":429,"sla":{"final":true,"status":429,"upstream_kind":"http_error","upstream_status":429}}`, SLAClassFailedUpstreamRefused, ""},
 		{"failed (3.3): supplier 401 masked as 503", failure,
-			`{"status_code":401,"sla":{"final":true,"status":503,"upstream_kind":"http_error","upstream_status":401}}`, SLAClassFailedUpstreamRefused},
+			`{"status_code":401,"sla":{"final":true,"status":503,"upstream_kind":"http_error","upstream_status":401}}`, SLAClassFailedUpstreamRefused, ""},
 		{"failed (3.3): supplier 402, our balance there", failure,
-			`{"status_code":402,"sla":{"final":true,"status":402,"upstream_kind":"http_error","upstream_status":402}}`, SLAClassFailedUpstreamRefused},
+			`{"status_code":402,"sla":{"final":true,"status":402,"upstream_kind":"http_error","upstream_status":402}}`, SLAClassFailedUpstreamRefused, ""},
 		{"failed: no available channel", failure,
-			`{"status_code":503,"error_code":"model_not_found","sla":{"final":true,"status":503,"upstream_kind":"not_sent","refused_by":"no_channel"}}`, SLAClassFailedNoChannel},
+			`{"status_code":503,"error_code":"model_not_found","sla":{"final":true,"status":503,"upstream_kind":"not_sent","refused_by":"no_channel"}}`, SLAClassFailedNoChannel, ""},
 		{"failed: our concurrency cap or load shedding", failure,
-			`{"status_code":503,"sla":{"final":true,"status":503,"upstream_kind":"not_sent","refused_by":"overload"}}`, SLAClassFailedPlatform},
+			`{"status_code":503,"sla":{"final":true,"status":503,"upstream_kind":"not_sent","refused_by":"overload"}}`, SLAClassFailedPlatform, ""},
 		{"failed: our channel capacity limit is not the user's flow control", failure,
-			`{"status_code":429,"sla":{"final":true,"status":429,"upstream_kind":"not_sent","refused_by":"rate_limit_channel"}}`, SLAClassFailedPlatform},
+			`{"status_code":429,"sla":{"final":true,"status":429,"upstream_kind":"not_sent","refused_by":"rate_limit_channel"}}`, SLAClassFailedPlatform, ""},
 		{"failed: a panic in the relay", failure,
-			`{"status_code":500,"error_code":"panic","sla":{"final":true,"status":500,"upstream_kind":"not_sent","refused_by":null,"panic":true}}`, SLAClassFailedPlatform},
+			`{"status_code":500,"error_code":"panic","sla":{"final":true,"status":500,"upstream_kind":"not_sent","refused_by":null,"panic":true}}`, SLAClassFailedPlatform, ""},
 		{"failed: the stream broke after its 200", consume,
-			`{"sla":{"final":true,"status":200,"upstream_kind":"ok","stream_error":true},"stream_status":{"status":"error","end_reason":"timeout"}}`, SLAClassFailedStreamBroken},
+			`{"sla":{"final":true,"status":200,"upstream_kind":"ok","stream_error":true},"stream_status":{"status":"error","end_reason":"timeout"}}`, SLAClassFailedStreamBroken, ""},
 
 		// Failed Request exclusions
 		{"excluded (1): refused for maintenance", failure,
-			`{"status_code":503,"sla":{"final":true,"status":503,"upstream_kind":"not_sent","refused_by":"maintenance"}}`, SLAClassMaintenance},
+			`{"status_code":503,"sla":{"final":true,"status":503,"upstream_kind":"not_sent","refused_by":"maintenance"}}`, SLAClassMaintenance, ""},
 		{"excluded (3): our word filter", failure,
-			`{"status_code":400,"error_code":"sensitive_words_detected","sla":{"final":true,"status":400,"upstream_kind":"not_sent","refused_by":"content_filter"}}`, SLAClassContentFilter},
-		{"excluded (3): the supplier's moderation refusal", failure,
-			`{"status_code":403,"sla":{"final":true,"status":403,"upstream_kind":"http_error","upstream_status":403}}`, SLAClassContentFilter},
-		{"excluded (5): the user's own rate limit", failure,
-			`{"status_code":429,"sla":{"final":true,"status":429,"upstream_kind":"not_sent","refused_by":"rate_limit_user"}}`, SLAClassUserRateLimit},
+			`{"status_code":400,"error_code":"sensitive_words_detected","sla":{"final":true,"status":400,"upstream_kind":"not_sent","refused_by":"content_filter"}}`, SLAClassContentFilter, ""},
+		{"excluded (3): Anthropic's cyber-safety refusal, a 403 with its signature", failure,
+			`{"status_code":403,"sla":{"final":true,"status":403,"upstream_kind":"http_error","upstream_status":403}}`, SLAClassContentFilter,
+			"status_code=403, This request has been flagged for possible cybersecurity risk"},
+		{"excluded (3): OpenAI's content policy refusal, signature in error_code", failure,
+			`{"status_code":403,"error_code":"content_policy_violation","sla":{"final":true,"status":403,"upstream_kind":"http_error","upstream_status":403}}`, SLAClassContentFilter, ""},
+		{"excluded (3): Google's safety block, signature in admin_info.upstream_error", failure,
+			`{"status_code":403,"admin_info":{"upstream_error":"Response blocked: SAFETY"},"sla":{"final":true,"status":403,"upstream_kind":"http_error","upstream_status":403}}`, SLAClassContentFilter, ""},
+		{"failed (3.3): a 403 without a content-filter signature is our supplier account", failure,
+			`{"status_code":403,"sla":{"final":true,"status":403,"upstream_kind":"http_error","upstream_status":403}}`, SLAClassFailedUpstreamRefused,
+			"status_code=403, Your organization has been disabled"},
+		{"failed (3.3): a region block is ours", failure,
+			`{"status_code":403,"sla":{"final":true,"status":403,"upstream_kind":"http_error","upstream_status":403}}`, SLAClassFailedUpstreamRefused,
+			"status_code=403, Request not allowed: unsupported_country_region_territory"},
+		{"failed (3.3): an upstream 4xx that is not a parameter error", failure,
+			`{"status_code":409,"sla":{"final":true,"status":409,"upstream_kind":"http_error","upstream_status":409}}`, SLAClassFailedUpstreamRefused, ""},
+		{"failed: a per-user limit we set is not a threshold the user set", failure,
+			`{"status_code":429,"sla":{"final":true,"status":429,"upstream_kind":"not_sent","refused_by":"rate_limit_user"}}`, SLAClassUserRateLimit, ""},
+		{"failed: a refusal of ours no rule recognises", failure,
+			`{"status_code":405,"sla":{"final":true,"status":405,"upstream_kind":"not_sent","refused_by":null}}`, SLAClassFailedPlatform, ""},
 		{"excluded (6): burst traffic shed by surge protection", failure,
-			`{"status_code":429,"error_code":"surge_protection","sla":{"final":true,"status":429,"upstream_kind":"not_sent","refused_by":"degraded"}}`, SLAClassBurst},
+			`{"status_code":429,"error_code":"surge_protection","sla":{"final":true,"status":429,"upstream_kind":"not_sent","refused_by":"degraded"}}`, SLAClassBurst, ""},
 
 		// Neither: nobody received an answer
 		{"client closed: recorded as 499", failure,
-			`{"status_code":500,"sla":{"final":true,"status":499,"upstream_kind":"client_gone","last_upstream_kind":"client_gone"}}`, SLAClassClientClosed},
+			`{"status_code":500,"sla":{"final":true,"status":499,"upstream_kind":"client_gone","last_upstream_kind":"client_gone"}}`, SLAClassClientClosed, ""},
 		{"client closed: a row from before 499, status 500 with client_gone", failure,
-			`{"status_code":500,"sla":{"final":true,"status":500,"upstream_kind":"client_gone","last_upstream_kind":"client_gone"}}`, SLAClassClientClosed},
+			`{"status_code":500,"sla":{"final":true,"status":500,"upstream_kind":"client_gone","last_upstream_kind":"client_gone"}}`, SLAClassClientClosed, ""},
+		{"failed: the upstream failed after the caller left, recorded as 499", failure,
+			`{"status_code":502,"sla":{"final":true,"status":499,"upstream_kind":"http_error","upstream_status":502}}`, SLAClassFailedUpstreamError, ""},
+		{"failed: the upstream timed out after the caller left", failure,
+			`{"status_code":504,"sla":{"final":true,"status":499,"upstream_kind":"timeout","upstream_status":null}}`, SLAClassFailedUpstreamError, ""},
 		{"client closed: the caller left mid-stream", consume,
-			`{"sla":{"final":true,"status":200,"upstream_kind":"ok","stream_error":true},"stream_status":{"status":"error","end_reason":"client_gone"}}`, SLAClassClientClosed},
+			`{"sla":{"final":true,"status":200,"upstream_kind":"ok","stream_error":true},"stream_status":{"status":"error","end_reason":"client_gone"}}`, SLAClassClientClosed, ""},
 
 		// Not a request, or not classifiable
 		{"an attempt followed by another is not a request", failure,
-			`{"status_code":502,"sla":{"final":false,"attempt":1,"upstream_status":502,"upstream_kind":"http_error"}}`, ""},
-		{"a row from before other.sla", failure, `{"status_code":500}`, SLAClassUntracked},
-		{"a row whose other does not parse", consume, `{"sla":{"final":tru`, SLAClassUntracked},
+			`{"status_code":502,"sla":{"final":false,"attempt":1,"upstream_status":502,"upstream_kind":"http_error"}}`, "", ""},
+		{"a row from before other.sla", failure, `{"status_code":500}`, SLAClassUntracked, ""},
+		{"a row whose other does not parse", consume, `{"sla":{"final":tru`, SLAClassUntracked, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.clause, func(t *testing.T) {
-			row, ok := SLAContractRowFromLog(model.SLAContractLogRow{Type: tc.typ, GroupName: "Kingdee", TokenId: 7, ModelName: "gpt-5", Other: tc.other})
+			row, ok := SLAContractRowFromLog(model.SLAContractLogRow{Type: tc.typ, GroupName: "Kingdee", TokenId: 7, ModelName: "gpt-5", Content: tc.content, Other: tc.other})
 			require.True(t, ok)
 			assert.Equal(t, tc.want, ClassifySLAContractRow(row))
 		})
@@ -120,7 +140,30 @@ func TestEveryClassIsInTheTableAndHasACounter(t *testing.T) {
 		assert.NotEmpty(t, info.Clause, info.Class)
 		if info.Failed {
 			assert.True(t, info.Valid, "%s: a failed request is a valid one", info.Class)
+			assert.Contains(t, slaFailedClasses, info.Class, "%s: counted as failed and movable by an exclusion", info.Class)
 		}
+	}
+}
+
+func TestContentFilterSignatures(t *testing.T) {
+	for _, text := range []string{
+		"This request has been flagged for possible cybersecurity risk",
+		"Output blocked by content filtering policy",
+		"content_policy_violation",
+		"The response was filtered due to the prompt triggering Azure OpenAI's content management policy (content_filter)",
+		"finishReason: SAFETY",
+		"sensitive_words_detected",
+	} {
+		assert.True(t, HasContentFilterSignature(text), text)
+	}
+	for _, text := range []string{
+		"Your organization has been disabled",
+		"Permission denied: Consumer has been suspended",
+		"unsupported_country_region_territory",
+		"API key revoked",
+		"",
+	} {
+		assert.False(t, HasContentFilterSignature(text), text)
 	}
 }
 
@@ -166,7 +209,7 @@ func setupSLAContractDB(t *testing.T) *gorm.DB {
 	return db
 }
 
-var beijing = time.FixedZone("UTC+08:00", 8*3600)
+var utc8 = time.FixedZone("UTC+08:00", 8*3600)
 
 const (
 	slaOK        = `{"sla":{"final":true,"status":200,"attempts":1,"channels":[9137],"upstream_kind":"ok","upstream_status":200,"upstream_model":"secret-upstream-model"}}`
@@ -222,10 +265,10 @@ func modelResult(t *testing.T, result *SLAContractResult, name string) SLAContra
 	return SLAContractModelResult{}
 }
 
-// February 2026 in Beijing time: 28 days, 8064 windows.
+// February 2026 in UTC+8: 28 days, 8064 windows.
 func TestAvailabilityIsTheContractFormulaExactly(t *testing.T) {
 	db := setupSLAContractDB(t)
-	at := time.Date(2026, 2, 10, 10, 0, 30, 0, beijing)
+	at := time.Date(2026, 2, 10, 10, 0, 30, 0, utc8)
 	writeSLALogs(t, db, "Kingdee",
 		// One window: 4 answered, 1 upstream 5xx, 2 bad requests (not valid).
 		slaLogBatch{"gpt-5", at, 9137, slaOK, 4},
@@ -236,10 +279,10 @@ func TestAvailabilityIsTheContractFormulaExactly(t *testing.T) {
 		// Another model, another window: 3 failed of 6.
 		slaLogBatch{"claude-sonnet-4-5", at, 0, slaOverload, 3},
 		slaLogBatch{"claude-sonnet-4-5", at, 9137, slaOK, 3},
-		// 2026-01-31 23:59 UTC is 2026-02-01 07:59 in Beijing: February.
+		// 2026-01-31 23:59 UTC is 2026-02-01 07:59 in UTC+8: February.
 		slaLogBatch{"gpt-5", time.Date(2026, 1, 31, 23, 59, 0, 0, time.UTC), 9137, slaOK, 1},
-		// 2026-01-31 23:59 in Beijing is January: not counted.
-		slaLogBatch{"gpt-5", time.Date(2026, 1, 31, 23, 59, 0, 0, beijing), 9137, sla502, 1},
+		// 2026-01-31 23:59 in UTC+8 is January: not counted.
+		slaLogBatch{"gpt-5", time.Date(2026, 1, 31, 23, 59, 0, 0, utc8), 9137, sla502, 1},
 	)
 	now := time.Date(2026, 3, 15, 0, 0, 0, 0, time.UTC)
 	aggregateAll(t, now)
@@ -275,7 +318,7 @@ func TestAvailabilityIsTheContractFormulaExactly(t *testing.T) {
 // windows keep the commitment, 45 break it.
 func TestTheCommitmentIsComparedExactly(t *testing.T) {
 	db := setupSLAContractDB(t)
-	start := time.Date(2026, 3, 1, 0, 0, 0, 0, beijing)
+	start := time.Date(2026, 3, 1, 0, 0, 0, 0, utc8)
 	for i := 0; i < 45; i++ {
 		writeSLALogs(t, db, "Kingdee", slaLogBatch{"gpt-5", start.Add(time.Duration(i) * 5 * time.Minute), 9137, sla502, 5})
 	}
@@ -315,7 +358,7 @@ func mustOutages(t *testing.T, raw string) []model.SLAUpstreamOutage {
 
 func TestExclusionWindowsMoveFailuresButKeepTheRequestsValid(t *testing.T) {
 	db := setupSLAContractDB(t)
-	at := time.Date(2026, 2, 10, 10, 2, 0, 0, beijing)
+	at := time.Date(2026, 2, 10, 10, 2, 0, 0, utc8)
 	writeSLALogs(t, db, "Kingdee",
 		slaLogBatch{"claude-sonnet-4-5", at, 9137, slaOK, 5},
 		slaLogBatch{"claude-sonnet-4-5", at, 9137, sla502, 3},
@@ -329,7 +372,7 @@ func TestExclusionWindowsMoveFailuresButKeepTheRequestsValid(t *testing.T) {
 
 	t.Run("a published vendor outage excuses that vendor's upstream failures, not our own", func(t *testing.T) {
 		opts := SLAContractOptions{UTCOffsetMinutes: 480, Outages: mustOutages(t,
-			`[{"vendor":"Anthropic","start":"2026-02-10T10:01:00+08:00","end":"2026-02-10T10:03:00+08:00","source":"https://status.anthropic.com/incidents/x"}]`)}
+			`[{"vendor":"Anthropic","start":"2026-02-10T10:00:00+08:00","end":"2026-02-10T10:05:00+08:00","source":"https://status.anthropic.com/incidents/x"}]`)}
 		result, err := ComputeSLAContract("Kingdee", "2026-02", "", opts, now)
 		require.NoError(t, err)
 		claude := modelResult(t, result, "claude-sonnet-4-5")
@@ -353,9 +396,20 @@ func TestExclusionWindowsMoveFailuresButKeepTheRequestsValid(t *testing.T) {
 		assert.EqualValues(t, 5, modelResult(t, result, "claude-sonnet-4-5").Failed)
 	})
 
-	t.Run("maintenance excuses every failure in an overlapping window, for the groups it names", func(t *testing.T) {
+	t.Run("a span that only partly covers a window excuses nothing in it", func(t *testing.T) {
+		opts := SLAContractOptions{UTCOffsetMinutes: 480,
+			Windows: mustWindows(t, `[{"start":"2026-02-10T10:01:00+08:00","end":"2026-02-10T10:30:00+08:00"}]`),
+			Outages: mustOutages(t, `[{"vendor":"anthropic","start":"2026-02-10T09:00:00+08:00","end":"2026-02-10T10:04:00+08:00","source":"s"}]`)}
+		result, err := ComputeSLAContract("Kingdee", "2026-02", "", opts, now)
+		require.NoError(t, err)
+		assert.EqualValues(t, 5, modelResult(t, result, "claude-sonnet-4-5").Failed)
+		assert.EqualValues(t, 3, modelResult(t, result, "gpt-5").Failed)
+		assert.Empty(t, result.Exclusions)
+	})
+
+	t.Run("maintenance excuses every failure in a window it covers, for the groups it names", func(t *testing.T) {
 		opts := SLAContractOptions{UTCOffsetMinutes: 480, Windows: mustWindows(t,
-			`[{"start":"2026-02-10T10:04:00+08:00","end":"2026-02-10T10:30:00+08:00","groups":["Kingdee"],"models":["claude-sonnet-4-5"]}]`)}
+			`[{"start":"2026-02-10T10:00:00+08:00","end":"2026-02-10T10:30:00+08:00","groups":["Kingdee"],"models":["claude-sonnet-4-5"]}]`)}
 		result, err := ComputeSLAContract("Kingdee", "2026-02", "", opts, now)
 		require.NoError(t, err)
 		claude := modelResult(t, result, "claude-sonnet-4-5")
@@ -372,7 +426,7 @@ func TestExclusionWindowsMoveFailuresButKeepTheRequestsValid(t *testing.T) {
 
 func TestTheCustomerReportNamesNoUpstream(t *testing.T) {
 	db := setupSLAContractDB(t)
-	at := time.Date(2026, 2, 10, 10, 2, 0, 0, beijing)
+	at := time.Date(2026, 2, 10, 10, 2, 0, 0, utc8)
 	writeSLALogs(t, db, "Kingdee",
 		slaLogBatch{"gpt-5", at, 9137, slaOK, 5},
 		slaLogBatch{"gpt-5", at, 9137, sla502, 2},
@@ -404,7 +458,7 @@ func TestTheCustomerReportNamesNoUpstream(t *testing.T) {
 
 func TestSLAAlertsAtTheirThresholds(t *testing.T) {
 	db := setupSLAContractDB(t)
-	start := time.Date(2026, 3, 1, 0, 0, 0, 0, beijing)
+	start := time.Date(2026, 3, 1, 0, 0, 0, 0, utc8)
 	// 10 days into March: 2880 windows elapsed.
 	now := start.Add(10 * 24 * time.Hour)
 	failedWindows := func(group string, n int, valid int, failed int, offset time.Duration) {

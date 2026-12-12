@@ -50,19 +50,16 @@ const (
 // slaFailedClasses are the classes a time exclusion can move, in table order.
 var slaFailedClasses = []string{
 	SLAClassFailedUpstreamError, SLAClassFailedUpstreamRefused, SLAClassFailedStreamBroken,
-	SLAClassFailedNoChannel, SLAClassFailedPlatform,
+	SLAClassFailedNoChannel, SLAClassFailedPlatform, SLAClassUserRateLimit,
 }
 
-// slaUpstreamFailedClasses are the failures an upstream's outage can cause.
-// A failure of our own (overload, internal error) is never excused by one.
-var slaUpstreamFailedClasses = []string{
-	SLAClassFailedUpstreamError, SLAClassFailedUpstreamRefused, SLAClassFailedStreamBroken, SLAClassFailedNoChannel,
-}
-
-// slaChannelFailedClasses are the failures that are written with the channel
-// that failed them, so a channel-scoped outage can be matched to them.
-var slaChannelFailedClasses = []string{
-	SLAClassFailedUpstreamError, SLAClassFailedUpstreamRefused, SLAClassFailedStreamBroken,
+// slaOutageFailedClasses are the failures a published upstream outage can
+// excuse: the upstream answered 5xx, nothing usable, or broke its stream. A
+// refusal of our account there (401, 402, 403, 429), "no channel" (which our
+// own routing or auto-disable can cause) and our own failures are never
+// excused by one: the rows cannot show the outage caused them.
+var slaOutageFailedClasses = []string{
+	SLAClassFailedUpstreamError, SLAClassFailedStreamBroken,
 }
 
 // SLAContractPeriod is one calendar month in the contract's zone.
@@ -206,8 +203,11 @@ func LoadSLAContractOptions() (SLAContractOptions, error) {
 	return opts, nil
 }
 
-func slaWindowOverlaps(windowTs int64, startTs int64, endTs int64) bool {
-	return windowTs < endTs && windowTs+model.SLAContractWindowSeconds > startTs
+// slaWindowInside reports whether the whole five-minute window lies in
+// [startTs, endTs). A window the span only partly covers keeps its failures:
+// the rows cannot say which side of the boundary they fell on.
+func slaWindowInside(windowTs int64, startTs int64, endTs int64) bool {
+	return windowTs >= startTs && windowTs+model.SLAContractWindowSeconds <= endTs
 }
 
 func slaListAllows(list []string, value string) bool {
@@ -329,7 +329,7 @@ func ComputeSLAContract(group string, month string, modelName string, opts SLACo
 				continue
 			}
 			for ts, state := range byWindow {
-				if !slaWindowOverlaps(ts, w.StartTs, w.EndTs) {
+				if !slaWindowInside(ts, w.StartTs, w.EndTs) {
 					continue
 				}
 				if moved := state.moveFailures(slaFailedClasses, w.Kind, -1); moved > 0 {
@@ -349,10 +349,10 @@ func ComputeSLAContract(group string, month string, modelName string, opts SLACo
 					continue
 				}
 				for ts, state := range byWindow {
-					if !slaWindowOverlaps(ts, o.StartTs, o.EndTs) {
+					if !slaWindowInside(ts, o.StartTs, o.EndTs) {
 						continue
 					}
-					if moved := state.moveFailures(slaUpstreamFailedClasses, model.SLAExclusionUpstreamOutage, -1); moved > 0 {
+					if moved := state.moveFailures(slaOutageFailedClasses, model.SLAExclusionUpstreamOutage, -1); moved > 0 {
 						models[m] = struct{}{}
 						failures += moved
 					}
@@ -360,22 +360,22 @@ func ComputeSLAContract(group string, month string, modelName string, opts SLACo
 			}
 		}
 		if len(o.ChannelIds) > 0 {
-			buckets, err := model.ListSLAContractChannelBuckets(group, modelName, o.ChannelIds, o.StartTs-model.SLAContractWindowSeconds, o.EndTs)
+			buckets, err := model.ListSLAContractChannelBuckets(group, modelName, o.ChannelIds, o.StartTs, o.EndTs)
 			if err != nil {
 				return nil, err
 			}
 			for _, b := range buckets {
 				state := windows[b.ModelName][b.WindowTs]
-				if state == nil || !slaListAllows(o.Models, b.ModelName) || !slaWindowOverlaps(b.WindowTs, o.StartTs, o.EndTs) {
+				if state == nil || !slaListAllows(o.Models, b.ModelName) || !slaWindowInside(b.WindowTs, o.StartTs, o.EndTs) {
 					continue
 				}
 				var onChannel int64
-				for _, class := range slaChannelFailedClasses {
+				for _, class := range slaOutageFailedClasses {
 					onChannel += *b.Counter(class)
 				}
 				// Never more than the channel failed, and never a failure a
 				// vendor outage above already moved.
-				if moved := state.moveFailures(slaChannelFailedClasses, model.SLAExclusionUpstreamOutage, onChannel); moved > 0 {
+				if moved := state.moveFailures(slaOutageFailedClasses, model.SLAExclusionUpstreamOutage, onChannel); moved > 0 {
 					models[b.ModelName] = struct{}{}
 					failures += moved
 				}
@@ -606,7 +606,7 @@ const slaContractMethod = "Per model, per five-minute window: error rate = faile
 	"Availability = 1 - (sum of window error rates) / (12 x 24 x days in the month). " +
 	"Valid requests exclude failed authentication, arrears, incorrect parameters (4XX) and content filtering; " +
 	"failed requests are 5xx answers and requests that could not reach inference because of a platform failure, " +
-	"excluding the periods listed and requests over the user's own rate limit. A request whose caller closed the connection before an answer is counted as neither."
+	"excluding the periods listed. A request whose caller closed the connection before an answer is counted as neither."
 
 // BuildSLAContractCustomerReport renders the customer's view of a result.
 func BuildSLAContractCustomerReport(result *SLAContractResult) SLAContractCustomerReport {

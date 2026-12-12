@@ -67,15 +67,15 @@ type SLAContractClassInfo struct {
 var SLAContractClasses = []SLAContractClassInfo{
 	{SLAClassOk, true, false, "Appendix 2, Valid Request: received by inference and answered"},
 	{SLAClassFailedUpstreamError, true, true, "Appendix 2, Failed Request: inference returned 5xx or no usable answer (timeout, connection, TLS, unusable response); main contract 3.3: our upstream's failure counts"},
-	{SLAClassFailedUpstreamRefused, true, true, "Appendix 2, Failed Request: platform failure; main contract 3.3: the upstream we selected refused our account (401, 402, 404, 429)"},
+	{SLAClassFailedUpstreamRefused, true, true, "Appendix 2, Failed Request: platform failure; main contract 3.3: the upstream we selected refused the request for a reason of ours (401, 402, 404, 429, a 403 without a content-filter signature, any 4xx that is not a parameter error)"},
 	{SLAClassFailedStreamBroken, true, true, "Appendix 2, Failed Request: inference failed after the stream started (our reading: the answer was not delivered)"},
 	{SLAClassFailedNoChannel, true, true, "Appendix 2, Failed Request: a normal request failed to reach inference because no upstream was available"},
 	{SLAClassFailedPlatform, true, true, "Appendix 2, Failed Request: a platform failure of our own (overload, our channel capacity limit, internal error)"},
 	{SLAClassInvalidAuth, false, false, "Appendix 2, Valid Request exclusion: failed authentication"},
 	{SLAClassInvalidBalance, false, false, "Appendix 2, Valid Request exclusion: requests in arrears"},
-	{SLAClassInvalidRequest, false, false, "Appendix 2, Valid Request exclusion: incorrect parameters (4XX)"},
-	{SLAClassContentFilter, false, false, "Appendix 2, Failed Request exclusion 3: content filtering or security review (answered 4XX, so also not valid)"},
-	{SLAClassUserRateLimit, false, false, "Appendix 2, Failed Request exclusion 5: the flow-control threshold set for the user (answered 429, so also not valid)"},
+	{SLAClassInvalidRequest, false, false, "Appendix 2, Valid Request exclusion: incorrect parameters (400, 413, 422)"},
+	{SLAClassContentFilter, false, false, "Appendix 2, Failed Request exclusion 3: content filtering or security review, recognised by its signature (SLAContentFilterSignatures)"},
+	{SLAClassUserRateLimit, true, true, "Appendix 2, Failed Request: exclusion 5 covers only a flow-control threshold the user set; our per-user limits and unattributed 429s are set by us, so they count until the operator records otherwise"},
 	{SLAClassBurst, false, false, "Appendix 2, Failed Request exclusion 6: burst traffic shed by surge protection (answered 429, so also not valid)"},
 	{SLAClassMaintenance, true, false, "Appendix 2, Failed Request exclusion 1: refused for platform maintenance"},
 	{SLAClassClientClosed, false, false, "Neither: the caller closed the connection before an answer, so no 5xx was returned to anyone"},
@@ -110,11 +110,68 @@ type SLAContractRow struct {
 	StreamEndReason string
 	ErrorCode       string
 	Degraded        bool
+	// The row's error text: content, error_code, error_type and
+	// admin_info.upstream_error, lower-cased, for the content-filter
+	// signatures.
+	ErrorText string
+}
+
+// SLAContentFilterSignatures are the texts that make an upstream 403 a
+// content-filter or safety-review refusal (failed exclusion 3). A 403
+// without one of them -- a suspended supplier account, a revoked key, a
+// region block, a permission error -- is our failure under main contract
+// 3.3, and the customer can read the same rows. Matched lower-cased as
+// substrings of the row's error text.
+var SLAContentFilterSignatures = []string{
+	"flagged for possible cybersecurity risk",    // Anthropic, cyber-safety classifier
+	"output blocked by content filtering policy", // Anthropic, streaming output filter
+	"content_policy",               // OpenAI content_policy_violation
+	"content policy",               // OpenAI / Google prose
+	"content_filter",               // Azure OpenAI, OpenAI finish_reason
+	"content filtering",            // Azure / Anthropic prose
+	"responsibleaipolicyviolation", // Azure OpenAI error code
+	"safety",                       // Google SAFETY block, "safety system"
+	"moderation",                   // OpenAI moderation refusals
+	"sensitive_words_detected",     // our own word filter
+}
+
+// HasContentFilterSignature reports whether text carries one of
+// SLAContentFilterSignatures.
+func HasContentFilterSignature(text string) bool {
+	lower := strings.ToLower(text)
+	for _, signature := range SLAContentFilterSignatures {
+		if strings.Contains(lower, signature) {
+			return true
+		}
+	}
+	return false
+}
+
+// slaParameterErrorStatus: the 4xx that say the caller's request was wrong.
+// Any other 4xx from an upstream (403 aside) is not the caller's to own.
+func slaParameterErrorStatus(status int) bool {
+	return status == http.StatusBadRequest || status == http.StatusRequestEntityTooLarge || status == http.StatusUnprocessableEntity
+}
+
+// slaUpstreamFailed reports whether the upstream attempt itself failed,
+// whatever became of the caller.
+func slaUpstreamFailed(row SLAContractRow) bool {
+	switch row.UpstreamKind {
+	case common.SLAUpstreamTimeout, common.SLAUpstreamConnectError, common.SLAUpstreamTLSError, common.SLAUpstreamBadResponse:
+		return true
+	case common.SLAUpstreamHTTPError:
+		return row.UpstreamStatus >= 500
+	}
+	return false
 }
 
 // ClassifySLAContractRow returns the contract class of a final relay row, or
 // "" for a row that does not stand for a request (an attempt that another
 // attempt followed). See SLAContractClasses for what each class counts as.
+//
+// Where the rows cannot settle a question, the request counts as failed: our
+// figure must be at least as strict as the one the customer can compute from
+// the same rows.
 func ClassifySLAContractRow(row SLAContractRow) string {
 	if !row.HasSLA {
 		return SLAClassUntracked
@@ -125,7 +182,9 @@ func ClassifySLAContractRow(row SLAContractRow) string {
 	status := row.Status
 	// Nobody received an answer. Rows written before sla.status said 499
 	// carried the relay's 500 with upstream_kind client_gone.
-	if status == common.SLAStatusClientClosed || (status >= 400 && row.UpstreamKind == common.SLAUpstreamClientGone) {
+	// An upstream that failed after the caller left still failed: the caller
+	// may have left because of it.
+	if (status == common.SLAStatusClientClosed || (status >= 400 && row.UpstreamKind == common.SLAUpstreamClientGone)) && !slaUpstreamFailed(row) {
 		return SLAClassClientClosed
 	}
 	if row.Type == model.LogTypeConsume && status < 400 {
@@ -172,16 +231,20 @@ func ClassifySLAContractRow(row SLAContractRow) string {
 		switch {
 		case upstream >= 500:
 			return SLAClassFailedUpstreamError
-		case upstream == http.StatusUnauthorized, upstream == http.StatusPaymentRequired,
-			upstream == http.StatusNotFound, upstream == http.StatusTooManyRequests:
-			// Our key, our balance, our model mapping or our quota at the
-			// supplier: the customer did nothing wrong.
-			return SLAClassFailedUpstreamRefused
 		case upstream == http.StatusForbidden:
-			// Suppliers refuse the caller's content with 403.
-			return SLAClassContentFilter
-		case upstream >= 400:
+			// Suppliers refuse the caller's content with 403, and refuse us
+			// with it too (suspended account, revoked key, region block).
+			if HasContentFilterSignature(row.ErrorText) {
+				return SLAClassContentFilter
+			}
+			return SLAClassFailedUpstreamRefused
+		case slaParameterErrorStatus(upstream):
 			return SLAClassInvalidRequest
+		case upstream >= 400:
+			// 401, 402, 404, 429 and the rest: our key, balance, model
+			// mapping or quota at the supplier, or a status we cannot pin
+			// on the caller.
+			return SLAClassFailedUpstreamRefused
 		}
 	}
 
@@ -196,8 +259,11 @@ func ClassifySLAContractRow(row SLAContractRow) string {
 		return SLAClassInvalidBalance
 	case status == http.StatusTooManyRequests:
 		return SLAClassUserRateLimit
-	case status >= 400:
+	case slaParameterErrorStatus(status):
 		return SLAClassInvalidRequest
+	case status >= 400:
+		// A refusal of ours that no rule above recognises.
+		return SLAClassFailedPlatform
 	}
 	return SLAClassOk
 }
@@ -214,8 +280,12 @@ type slaContractLogOther struct {
 		RefusedBy      *string `json:"refused_by"`
 		Degraded       bool    `json:"degraded"`
 	} `json:"sla"`
-	StatusCode   int    `json:"status_code"`
-	ErrorCode    string `json:"error_code"`
+	StatusCode int    `json:"status_code"`
+	ErrorCode  string `json:"error_code"`
+	ErrorType  string `json:"error_type"`
+	AdminInfo  struct {
+		UpstreamError string `json:"upstream_error"`
+	} `json:"admin_info"`
 	StreamStatus struct {
 		EndReason string `json:"end_reason"`
 	} `json:"stream_status"`
@@ -263,6 +333,7 @@ func SLAContractRowFromLog(row model.SLAContractLogRow) (SLAContractRow, bool) {
 		out.RefusedBy = *sla.RefusedBy
 	}
 	out.ErrorCode = other.ErrorCode
+	out.ErrorText = strings.ToLower(strings.Join([]string{row.Content, other.ErrorCode, other.ErrorType, other.AdminInfo.UpstreamError}, "\n"))
 	out.Degraded = sla.Degraded
 	return out, true
 }

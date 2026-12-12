@@ -29,15 +29,17 @@ import (
 // SLAContractUpstreamOutagesOptionKey: published global outages of an
 // upstream provider (main contract 3.3). vendor is a model vendor id as
 // service.ModelTokenVendor returns it ("anthropic", "openai", ...); the outage
-// then excludes upstream failures of that vendor's models. channel_ids, for a
-// supplier's outage, excludes upstream failures that ended on those channels.
+// then excludes that vendor's models' upstream 5xx, unusable answers and broken
+// streams (never a refusal of our account, "no channel" or a failure of our
+// own). channel_ids, for a supplier's outage, excludes the same failures when
+// they ended on those channels.
 // source is the status-page URL kept as evidence; it is never shown to a
 // customer.
 //
-// A window is applied in whole five-minute windows: every window that
-// overlaps [start, end) has its failures excluded. The contract measures in
-// five-minute units, so a partial window cannot be split; an operator who
-// wants to be exact enters times on the five-minute grid.
+// A span is applied in whole five-minute windows: only a window that lies
+// entirely inside [start, end) has its failures excluded. The contract
+// measures in five-minute units and a partly covered window cannot be split,
+// so it keeps its failures; enter times on the five-minute grid.
 const (
 	SLAContractExclusionWindowsOptionKey = "SLAContractExclusionWindows"
 	SLAContractUpstreamOutagesOptionKey  = "SLAContractUpstreamOutages"
@@ -55,8 +57,9 @@ const (
 const (
 	slaExclusionMaxEntries = 500
 	slaExclusionMaxSpan    = 31 * 24 * time.Hour
-	// Beijing time, the zone of the one contract this was built for. An
-	// operator with another contract changes the option, not the code.
+	// UTC+8 (Malaysia, contract jurisdiction), the zone of the one contract
+	// this was built for. An operator with another contract changes the
+	// option, not the code.
 	SLAContractDefaultUTCOffsetMinutes = 480
 )
 

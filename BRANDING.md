@@ -767,25 +767,36 @@ except a global outage published on the upstream's status page.
   counter row stands for `count` requests). Rows without `other.sla` are
   counted as `untracked`.
 - **Classification** is `service.ClassifySLAContractRow`, one table
-  (`SLAContractClasses`, served with the API): `ok`; failed
-  `failed_upstream_error` (upstream 5xx, timeout, connection, TLS, unusable
-  answer), `failed_upstream_refused` (supplier 401/402/404/429, masked or
-  not), `failed_stream_broken`, `failed_no_channel`, `failed_platform`
-  (overload, our channel limit, internal error, panic); not valid
-  `invalid_auth`, `invalid_balance`, `invalid_request`; excluded
-  `content_filter` (our word filter, supplier 403), `user_rate_limit`,
-  `burst` (surge protection shed), `maintenance` (valid, not failed);
-  neither `client_closed` (sla.status 499, or a pre-499 row with
-  upstream_kind client_gone, or a caller who left mid-stream).
+  (`SLAContractClasses`, served with the API). Where the rows cannot settle
+  a question the request counts as failed: our figure must be at least as
+  strict as the one the customer can compute from the same rows. `ok`;
+  failed `failed_upstream_error` (upstream 5xx, timeout, connection, TLS,
+  unusable answer, including one that arrived after the caller left),
+  `failed_upstream_refused` (supplier 401/402/404/429, a 403 without a
+  content-filter signature, any other upstream 4xx but 400/413/422),
+  `failed_stream_broken`, `failed_no_channel`, `failed_platform` (overload,
+  our channel limit, internal error, panic, any refusal of ours no rule
+  recognises), `user_rate_limit` (our per-user limits are set by us, not by
+  the user, so exclusion 5 does not apply until the operator records
+  otherwise); not valid `invalid_auth`, `invalid_balance`, `invalid_request`
+  (400/413/422); excluded `content_filter` (our word filter, or an upstream
+  403 carrying one of `service.SLAContentFilterSignatures`), `burst`
+  (surge protection shed), `maintenance` (valid, not failed); neither
+  `client_closed` (sla.status 499, or a pre-499 row with upstream_kind
+  client_gone, or a caller who left mid-stream, when the upstream itself
+  had not failed).
 - **Operator-kept exclusions**, options validated on save:
   `SLAContractExclusionWindows` (`[{start, end, kind: maintenance |
   customer_attack | burst, reason, groups?, models?}]`) and
   `SLAContractUpstreamOutages` (`[{vendor?, channel_ids?, models?, start,
-  end, source}]`, vendor as `service.ModelTokenVendor` names it). Applied in
-  whole five-minute windows that overlap the span; they move failures out of
-  "failed" and keep the requests valid. A vendor outage moves upstream
-  failures and `failed_no_channel`, never `failed_platform`.
-  `SLAContractUTCOffsetMinutes` (default 480, Beijing) sets the calendar.
+  end, source}]`, vendor as `service.ModelTokenVendor` names it). Applied only
+  to five-minute windows that lie entirely inside the span (a partly covered
+  window keeps its failures); they move failures out of "failed" and keep
+  the requests valid. An outage excuses only upstream 5xx, unusable answers
+  and broken streams, never a refusal of our account there, "no channel" or
+  a failure of our own.
+  `SLAContractUTCOffsetMinutes` (default 480: UTC+8, Malaysia, contract
+  jurisdiction) sets the calendar.
 - **Arithmetic** is exact (`math/big.Rat`); shown values are rounded to 6
   decimals (9 for the sum of rates), halves away from zero.
 - **API**, RootAuth: `GET /api/sla/contract?group=&month=YYYY-MM[&model=]`

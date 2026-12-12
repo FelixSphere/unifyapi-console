@@ -193,6 +193,7 @@ type SLAContractLogRow struct {
 	GroupName string
 	TokenId   int
 	TokenName string
+	Content   string
 	Other     string
 }
 
@@ -201,7 +202,7 @@ type SLAContractLogRow struct {
 func ReadSLAContractLogRows(afterId int, limit int) ([]SLAContractLogRow, error) {
 	var rows []SLAContractLogRow
 	err := LOG_DB.Model(&Log{}).
-		Select("id, created_at, type, channel_id, model_name, "+slaContractLogGroupColumn()+" AS group_name, token_id, token_name, other").
+		Select("id, created_at, type, channel_id, model_name, "+slaContractLogGroupColumn()+" AS group_name, token_id, token_name, content, other").
 		Where("id > ? AND type IN ?", afterId, []int{LogTypeConsume, LogTypeError}).
 		Order("id ASC").
 		Limit(limit).
