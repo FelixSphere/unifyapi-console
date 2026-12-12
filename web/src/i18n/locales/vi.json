@@ -5550,12 +5550,14 @@
     "Google": "Google",
     "Choose the model vendor this API key is for": "Chọn nhà cung cấp mô hình cho khóa API này",
     "No model vendor is available to your account yet.": "Tài khoản của bạn chưa có nhà cung cấp mô hình nào.",
-    "Your discount {{discount}}": "Chiết khấu của bạn {{discount}}",
-    "{{models}} and {{count}} more": "{{models}} và {{count}} mô hình khác",
     "Calls every vendor. Internal use only.": "Gọi được mọi nhà cung cấp. Chỉ dùng nội bộ.",
     "Model vendor": "Nhà cung cấp mô hình",
     "This key can call only the models of the vendor you choose.": "Khóa này chỉ gọi được các mô hình của nhà cung cấp bạn chọn.",
     "This key was created before vendor keys and calls all models until you choose a vendor.": "Khóa này được tạo trước khi có khóa theo nhà cung cấp và gọi được mọi mô hình cho đến khi bạn chọn nhà cung cấp.",
-    "Select models (empty for all of this vendor's models)": "Chọn mô hình (để trống để dùng mọi mô hình của nhà cung cấp này)"
+    "Select models (empty for all of this vendor's models)": "Chọn mô hình (để trống để dùng mọi mô hình của nhà cung cấp này)",
+    "Your price {{discount}} of list price": "Giá của bạn: {{discount}} giá niêm yết",
+    "of list price": "giá niêm yết",
+    "Newest": "Mới nhất",
+    "Show less": "Thu gọn"
   }
 }

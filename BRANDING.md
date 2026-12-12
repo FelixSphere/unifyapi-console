@@ -772,6 +772,14 @@ one predicate.
   `TestVendorBadgeEqualsTheLoggedGroupRatio` pins the badge to the
   `group_ratio` the usage log records.
 
+Each vendor's models come newest first (`service/unifyapi_model_recency.go`):
+the order is read from the model name's version, because the catalogue
+carries no release dates and the newest models are the ones models.dev does
+not list yet. In the drawer each vendor is a card: its mark from the
+`@lobehub/icons` set the console already ships
+(`unifyapi-vendor-icon.tsx`), the customer's price for it as the headline,
+and the three newest models as chips with the rest behind "+N more".
+
 New files: `service/unifyapi_token_vendor.go`,
 `controller/unifyapi_token_vendor.go`, and in `web/`
 `features/keys/lib/unifyapi-vendors.ts` and

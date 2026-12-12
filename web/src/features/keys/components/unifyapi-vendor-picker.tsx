@@ -16,12 +16,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-// UNIFYAPI-FORK: the vendor picker that replaced the group picker when keys
-// became vendor-scoped. Each choice shows the customer's own discount for that
-// vendor and the models the key will be able to call.
+// UNIFYAPI-FORK: the vendor picker of vendor-scoped API keys. One card per
+// vendor: its mark and name, the customer's own price for it as the headline,
+// and its newest models (the server sends them newest first) with the rest
+// one click away.
+import { Check, ChevronDown, Layers } from 'lucide-react'
+import { useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 
 import {
@@ -30,8 +32,9 @@ import {
   tokenVendorName,
 } from '../lib/unifyapi-vendors'
 import type { TokenVendorOffer } from '../types'
+import { TokenVendorIcon } from './unifyapi-vendor-icon'
 
-const MODELS_SHOWN = 6
+const MODELS_SHOWN = 3
 
 type VendorPickerProps = {
   vendors: TokenVendorOffer[]
@@ -40,38 +43,144 @@ type VendorPickerProps = {
   onValueChange: (vendor: string) => void
 }
 
-function VendorChoice(props: {
+function formatRatio(ratio: number): string {
+  return `${Number(ratio.toFixed(4))}x`
+}
+
+function VendorCard(props: {
   selected: boolean
   onSelect: () => void
+  icon: ReactNode
   title: string
-  badge?: string
-  detail: string
+  subtitle: string
+  aside?: ReactNode
+  children?: ReactNode
 }) {
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget) return
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      props.onSelect()
+    }
+  }
   return (
-    <button
-      type='button'
+    <div
       role='radio'
       aria-checked={props.selected}
+      tabIndex={0}
       onClick={props.onSelect}
+      onKeyDown={onKeyDown}
       className={cn(
-        'hover:bg-muted/40 flex w-full flex-col gap-1 rounded-md border px-3 py-2 text-left transition-colors',
+        'bg-card group relative flex cursor-pointer flex-col gap-3 rounded-lg border p-3 transition-colors outline-none sm:p-4',
+        'focus-visible:ring-ring/50 focus-visible:ring-[3px]',
         props.selected
-          ? 'border-primary ring-primary/30 ring-2'
-          : 'border-border'
+          ? 'border-primary bg-primary/[0.04] dark:bg-primary/10'
+          : 'border-border hover:border-foreground/20 hover:bg-muted/30'
       )}
     >
-      <span className='flex flex-wrap items-center gap-2'>
-        <span className='text-sm font-medium'>{props.title}</span>
-        {props.badge && (
-          <Badge variant='secondary' className='tabular-nums'>
-            {props.badge}
-          </Badge>
-        )}
+      <div className='flex items-start gap-3'>
+        {props.icon}
+        <div className='flex min-w-0 flex-1 flex-col gap-0.5'>
+          <span className='truncate text-sm leading-tight font-semibold'>
+            {props.title}
+          </span>
+          <span className='text-muted-foreground truncate text-xs'>
+            {props.subtitle}
+          </span>
+        </div>
+        {props.aside}
+        <span
+          aria-hidden='true'
+          className={cn(
+            'mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border transition-colors',
+            props.selected
+              ? 'border-primary bg-primary text-primary-foreground'
+              : 'border-border bg-background'
+          )}
+        >
+          {props.selected && <Check className='size-3' strokeWidth={3} />}
+        </span>
+      </div>
+      {props.children}
+    </div>
+  )
+}
+
+function VendorDiscount(props: { vendor: TokenVendorOffer }) {
+  const { t } = useTranslation()
+  const exceptions = props.vendor.discount.exceptions ?? []
+  return (
+    <div
+      className='flex shrink-0 flex-col items-end gap-0.5 text-right'
+      aria-label={t('Your price {{discount}} of list price', {
+        discount: formatVendorDiscount(props.vendor.discount),
+      })}
+    >
+      <span className='text-xl leading-none font-semibold tracking-tight tabular-nums'>
+        {formatRatio(props.vendor.discount.ratio)}
       </span>
-      <span className='text-muted-foreground text-xs break-words'>
-        {props.detail}
+      <span className='text-muted-foreground text-[11px] leading-tight'>
+        {t('of list price')}
       </span>
-    </button>
+      {exceptions.map((exception) => (
+        <span
+          key={exception.model}
+          className='text-muted-foreground max-w-[11rem] truncate font-mono text-[11px] leading-tight'
+          title={`${exception.model} ${formatRatio(exception.ratio)}`}
+        >
+          {exception.model} {formatRatio(exception.ratio)}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+function ModelChips(props: { models: string[] }) {
+  const { t } = useTranslation()
+  const [expanded, setExpanded] = useState(false)
+  const hidden = props.models.length - MODELS_SHOWN
+  const shown = expanded ? props.models : props.models.slice(0, MODELS_SHOWN)
+  return (
+    <div className='flex flex-wrap items-center gap-1.5 pl-11'>
+      {shown.map((model, index) => (
+        <span
+          key={model}
+          title={model}
+          className={cn(
+            'inline-flex h-6 max-w-[13rem] items-center gap-1 truncate rounded-md border px-2 font-mono text-[11px]',
+            index === 0
+              ? 'border-primary/30 bg-primary/5 text-foreground'
+              : 'border-border bg-muted/40 text-muted-foreground'
+          )}
+        >
+          <span className='truncate'>{model}</span>
+          {index === 0 && (
+            <span className='text-primary font-sans text-[10px] font-semibold tracking-wide uppercase'>
+              {t('Newest')}
+            </span>
+          )}
+        </span>
+      ))}
+      {hidden > 0 && (
+        <button
+          type='button'
+          onClick={(event) => {
+            event.stopPropagation()
+            setExpanded((value) => !value)
+          }}
+          aria-expanded={expanded}
+          className='text-muted-foreground hover:text-foreground inline-flex h-6 items-center gap-0.5 rounded-md px-1.5 text-[11px] font-medium'
+        >
+          {expanded ? t('Show less') : t('+{{count}} more', { count: hidden })}
+          <ChevronDown
+            className={cn(
+              'size-3 transition-transform',
+              expanded && 'rotate-180'
+            )}
+          />
+        </button>
+      )}
+    </div>
   )
 }
 
@@ -80,43 +189,38 @@ export function VendorPicker(props: VendorPickerProps) {
 
   if (props.vendors.length === 0 && !props.allModelsAllowed) {
     return (
-      <p className='text-muted-foreground text-sm'>
+      <p className='text-muted-foreground rounded-lg border border-dashed p-4 text-sm'>
         {t('No model vendor is available to your account yet.')}
       </p>
     )
   }
 
   return (
-    <div role='radiogroup' className='grid gap-2 sm:grid-cols-2'>
-      {props.vendors.map((vendor) => {
-        const shown = vendor.models.slice(0, MODELS_SHOWN).join(', ')
-        const more = vendor.models.length - MODELS_SHOWN
-        return (
-          <VendorChoice
-            key={vendor.id}
-            selected={props.value === vendor.id}
-            onSelect={() => props.onValueChange(vendor.id)}
-            title={tokenVendorName(t, vendor.id)}
-            badge={t('Your discount {{discount}}', {
-              discount: formatVendorDiscount(vendor.discount),
-            })}
-            detail={
-              more > 0
-                ? t('{{models}} and {{count}} more', {
-                    models: shown,
-                    count: more,
-                  })
-                : shown
-            }
-          />
-        )
-      })}
+    <div role='radiogroup' className='flex flex-col gap-2.5'>
+      {props.vendors.map((vendor) => (
+        <VendorCard
+          key={vendor.id}
+          selected={props.value === vendor.id}
+          onSelect={() => props.onValueChange(vendor.id)}
+          icon={<TokenVendorIcon vendorId={vendor.id} />}
+          title={tokenVendorName(t, vendor.id)}
+          subtitle={t('{{count}} models', { count: vendor.models.length })}
+          aside={<VendorDiscount vendor={vendor} />}
+        >
+          <ModelChips models={vendor.models} />
+        </VendorCard>
+      ))}
       {props.allModelsAllowed && (
-        <VendorChoice
+        <VendorCard
           selected={props.value === ALL_MODELS_VENDOR}
           onSelect={() => props.onValueChange(ALL_MODELS_VENDOR)}
+          icon={
+            <span className='bg-muted/60 inline-flex size-8 shrink-0 items-center justify-center rounded-md'>
+              <Layers className='text-muted-foreground size-4' />
+            </span>
+          }
           title={t('All models')}
-          detail={t('Calls every vendor. Internal use only.')}
+          subtitle={t('Calls every vendor. Internal use only.')}
         />
       )}
     </div>
