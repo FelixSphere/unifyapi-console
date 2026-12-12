@@ -504,8 +504,13 @@ func processChannelError(c *gin.Context, channelError types.ChannelError, err *t
 	// 不要使用context获取渠道信息，异步处理时可能会出现渠道信息不一致的情况
 	// do not use context to get channel info, there may be inconsistent channel info when processing asynchronously
 	if service.ShouldDisableChannel(err) && channelError.AutoBan {
+		// UNIFYAPI-FORK: a model-level error on a channel serving several
+		// models disables that model only; see
+		// service/unifyapi_channel_disable_scope.go. The name is read here,
+		// not in the goroutine, for the reason given above.
+		disableModel := model.ChannelDisableModelName(c)
 		gopool.Go(func() {
-			service.DisableChannel(channelError, err.ErrorWithStatusCode())
+			service.DisableChannelOrModel(channelError, disableModel, err, err.ErrorWithStatusCode())
 		})
 	}
 

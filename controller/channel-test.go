@@ -966,6 +966,11 @@ func TestChannel(c *gin.Context) {
 		})
 		return
 	}
+	// UNIFYAPI-FORK: an operator's successful test of a model disabled alone
+	// on this channel puts it back, as the automatic test would.
+	if testModel != "" {
+		enableAutoDisabledModelAfterTest(channel, testModel)
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",
@@ -1052,6 +1057,10 @@ func performChannelTests(ctx context.Context, channels []*model.Channel, testUse
 			service.EnableChannel(channel.Id, common.GetContextKeyString(result.context, constant.ContextKeyChannelKey), channel.Name)
 			summary.Enabled++
 		}
+
+		// UNIFYAPI-FORK: models disabled alone on this channel are re-tested
+		// one by one and re-enabled on success, under the same switch.
+		summary.Enabled += retestAutoDisabledModels(ctx, channel, testUserID)
 
 		channel.UpdateResponseTime(milliseconds)
 		if common.RequestInterval > 0 {

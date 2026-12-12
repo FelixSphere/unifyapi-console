@@ -221,6 +221,9 @@ func (channel *Channel) AddAbilities(tx *gorm.DB) error {
 	// UNIFYAPI-FORK: every pricing group routes through every channel; see
 	// unifyapi_pricing_group_channel_access.go.
 	groups_ := channel.routingGroups(routingPricingGroups())
+	// UNIFYAPI-FORK: a model automatic disabling took off this channel stays
+	// off when its abilities are rebuilt; see unifyapi_channel_model_disable.go.
+	autoDisabled := channel.AutoDisabledModels()
 	abilitySet := make(map[string]struct{})
 	abilities := make([]Ability, 0, len(models_))
 	for _, model := range models_ {
@@ -234,7 +237,7 @@ func (channel *Channel) AddAbilities(tx *gorm.DB) error {
 				Group:     group,
 				Model:     model,
 				ChannelId: channel.Id,
-				Enabled:   channel.Status == common.ChannelStatusEnabled,
+				Enabled:   channel.Status == common.ChannelStatusEnabled && !autoDisabled[strings.TrimSpace(model)],
 				Priority:  channel.Priority,
 				Weight:    uint(channel.GetWeight()),
 				Tag:       channel.Tag,
@@ -295,6 +298,9 @@ func (channel *Channel) UpdateAbilities(tx *gorm.DB) error {
 	// UNIFYAPI-FORK: every pricing group routes through every channel; see
 	// unifyapi_pricing_group_channel_access.go.
 	groups_ := channel.routingGroups(routingPricingGroups())
+	// UNIFYAPI-FORK: a model automatic disabling took off this channel stays
+	// off when its abilities are rebuilt; see unifyapi_channel_model_disable.go.
+	autoDisabled := channel.AutoDisabledModels()
 	abilitySet := make(map[string]struct{})
 	abilities := make([]Ability, 0, len(models_))
 	for _, model := range models_ {
@@ -308,7 +314,7 @@ func (channel *Channel) UpdateAbilities(tx *gorm.DB) error {
 				Group:     group,
 				Model:     model,
 				ChannelId: channel.Id,
-				Enabled:   channel.Status == common.ChannelStatusEnabled,
+				Enabled:   channel.Status == common.ChannelStatusEnabled && !autoDisabled[strings.TrimSpace(model)],
 				Priority:  channel.Priority,
 				Weight:    uint(channel.GetWeight()),
 				Tag:       channel.Tag,
@@ -338,11 +344,22 @@ func (channel *Channel) UpdateAbilities(tx *gorm.DB) error {
 }
 
 func UpdateAbilityStatus(channelId int, status bool) error {
-	return DB.Model(&Ability{}).Where("channel_id = ?", channelId).Select("enabled").Update("enabled", status).Error
+	err := DB.Model(&Ability{}).Where("channel_id = ?", channelId).Select("enabled").Update("enabled", status).Error
+	// UNIFYAPI-FORK: enabling a channel does not re-enable the models
+	// automatic disabling took off it; see unifyapi_channel_model_disable.go.
+	if err == nil && status {
+		reapplyChannelModelDisablesWhere("id = ?", channelId)
+	}
+	return err
 }
 
 func UpdateAbilityStatusByTag(tag string, status bool) error {
-	return DB.Model(&Ability{}).Where("tag = ?", tag).Select("enabled").Update("enabled", status).Error
+	err := DB.Model(&Ability{}).Where("tag = ?", tag).Select("enabled").Update("enabled", status).Error
+	// UNIFYAPI-FORK: as UpdateAbilityStatus.
+	if err == nil && status {
+		reapplyChannelModelDisablesWhere("tag = ?", tag)
+	}
+	return err
 }
 
 func UpdateAbilityByTag(tag string, newTag *string, priority *int64, weight *uint) error {

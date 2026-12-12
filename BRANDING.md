@@ -833,12 +833,13 @@ new paths on the same inputs.
   own ratio only. Customer
   billing still never reads it. Saving the upstream cost screen keeps model
   keys it does not show; remove one by writing the option.
-- **Overrides.** No code change: `param_override` operations already take
+- **Overrides.** `param_override` operations already take
   `conditions`. Scope an operation to one model with
   `{"path":"original_model","mode":"full","value":"<model>"}`. Use
   `original_model`, not `model`: a condition path is read from the request
   body first, and the body's `model` is the mapped name (or absent on
-  Gemini). Headers are scoped the same way with a `set_header` operation; the
+  Gemini). `original_model` and the other server-derived keys are never read
+  from the body (see "Merge safety" below). Headers are scoped the same way with a `set_header` operation; the
   plain `header_override` field has no conditions. Pinned by
   `relay/common/unifyapi_model_scoped_override_test.go`.
 - **Vendor icon.** The admin channel list shows the models' vendor icon
@@ -859,3 +860,47 @@ per model), `relaykit/dto/channel_settings.go`,
 `features/channels/types.ts`, `lib/channel-utils.ts`,
 `components/channels-columns.tsx` and all seven locale files (one string).
 No schema change.
+
+### Merge safety: model-level auto-disable, unspoofable override context (unreleased)
+
+Two behaviours that were harmless while each channel had one model, fixed
+before the merge above. A channel that serves one model is unaffected by both.
+
+- **Auto-disable per model.** When `ShouldDisableChannel` (unchanged) says yes
+  on a channel that serves more than one model, the error is classified in
+  one place, `service/unifyapi_channel_disable_scope.go`. Channel-level, as
+  before: channel errors, status 401/402 and every other configured code
+  except 403/404, and every configured keyword except the two below (credit
+  balance, organization disabled, exceeded quota, invalid security token,
+  account not authorized, BALANCE_EXHAUSTED, and any added later).
+  Model-level: "Permission denied", "Operation not allowed", and 403/404 when
+  they are configured disable codes, provided nothing channel-level is also
+  present. A model-level error disables only that model: it is recorded in
+  the channel's `other_info.auto_disabled_models` (`{"<model>":{"reason",
+  "time"}}`), its abilities rows are set `enabled=false` in every group, the
+  live cache drops the channel from that model at once, and
+  `InitChannelCache` skips it on every rebuild. The root user is notified and
+  a system log line is written. Re-enabling the channel by status or tag, or
+  rebuilding its abilities on save, keeps the model off. It comes back when
+  a test of that model on that channel succeeds: the scheduled channel test
+  re-tests each recorded model under `AutomaticEnableChannelEnabled` (enabled
+  channels only), and an operator's single-channel test of that model also
+  clears it. The model name is the request's first-attempt name, which
+  abilities route by; a name the channel does not list falls back to
+  disabling the channel. Code: `model/unifyapi_channel_model_disable.go`,
+  `controller/unifyapi_channel_model_retest.go`.
+- **Override context keys.** A condition whose path starts with a key that
+  `BuildParamOverrideContext` fills (`original_model`, `upstream_model`,
+  `request_path`, `request_headers`, `header_override`, `retry_index`,
+  `is_retry`, `retry`, `last_error*`, `is_channel_test`) is read from that
+  context only; upstream read the body first, so a client could send its own
+  `original_model` and choose whether a per-model override applied. `model`
+  is a body field and still reads the body first. Code:
+  `relay/common/unifyapi_override_context_keys.go`.
+
+Touch points in upstream files, all marked `UNIFYAPI-FORK`:
+`controller/relay.go` (`processChannelError`), `controller/channel-test.go`
+(scheduled re-test, operator test), `model/ability.go` (abilities rebuilt and
+re-enabled keep a disabled model off), `model/channel_cache.go` (rebuild skips
+it), `relay/common/override.go` (`checkSingleCondition`). No schema change, no
+web change.
