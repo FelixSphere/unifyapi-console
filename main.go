@@ -150,9 +150,6 @@ func main() {
 	if err := model.MigrateBalanceLedger(); err != nil {
 		common.SysError("balance ledger: migrate failed: " + err.Error())
 	}
-	if err := model.RegisterBalanceLedgerCallbacks(model.DB); err != nil {
-		common.SysError("balance ledger: callbacks not registered: " + err.Error())
-	}
 	// UNIFYAPI-FORK: per-channel health rollup for the Upstream health page;
 	// folds new log rows once a minute, master node only.
 	if err := model.MigrateChannelHealth(); err != nil {

@@ -1107,7 +1107,7 @@ with its caller. Root API: `GET /api/balance-ledger/status`, `/mismatches`,
 New files: `model/unifyapi_balance_ledger.go`,
 `model/unifyapi_balance_ledger_check.go`,
 `controller/unifyapi_balance_ledger.go`. Touch points in upstream files, all
-marked `UNIFYAPI-FORK`: `main.go` (migration, callbacks), `model/option.go`
+marked `UNIFYAPI-FORK`: `main.go` (migration), `model/main.go` (callbacks, registered in `InitDB` before any goroutine starts), `model/option.go`
 (the switch), `model/user.go` (`IncreaseUserQuotaFor` /
 `DecreaseUserQuotaFor`, the direct and batched writes, invite reward save,
 affiliate transfer, hard delete), `model/utils.go` (batch flush),
