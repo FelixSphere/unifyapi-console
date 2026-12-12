@@ -374,9 +374,6 @@ func updateOptionAs(key string, value string, actor string) error {
 	// pricing map here is replace-not-merge, so a save does not edit the old
 	// value -- it destroys it. See model/pricing_config_history.go.
 	snapshotBillingKeyBeforeWrite(key, value, actor, "update-option")
-	// UNIFYAPI-FORK: switching the balance ledger on or off starts a new
-	// opening; see unifyapi_balance_ledger_check.go.
-	resetBalanceLedgerStateOnSwitch(key, value)
 	if key == "GroupRatio" {
 		if err := DB.Transaction(func(tx *gorm.DB) error {
 			return withPartnershipGroupIntegrityLock(tx, func(tx *gorm.DB) error {
@@ -435,7 +432,6 @@ func UpdateOptionsBulkAs(values map[string]string, actor string) error {
 	// costs the operator their configuration.
 	for key, value := range values {
 		snapshotBillingKeyBeforeWrite(key, value, actor, "update-options-bulk")
-		resetBalanceLedgerStateOnSwitch(key, value) // UNIFYAPI-FORK: see UpdateOption
 	}
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		if groupRatio, ok := values["GroupRatio"]; ok {
@@ -841,12 +837,12 @@ func updateOptionMapLocked(key string, value string) (err error) {
 		err = setting.UpdateModelRequestTokenLimitGroupByJSONString(value)
 	case "RetryTimes":
 		common.RetryTimes, _ = strconv.Atoi(value)
-	// UNIFYAPI-FORK: a row written straight into the database skips the
-	// save-time check, so a value that would not have been accepted there
-	// leaves retention off, never on with a short window.
 	// UNIFYAPI-FORK: shadow balance ledger switch.
 	case BalanceLedgerOptionKey:
 		SetBalanceLedgerSwitch(value)
+	// UNIFYAPI-FORK: a row written straight into the database skips the
+	// save-time check, so a value that would not have been accepted there
+	// leaves retention off, never on with a short window.
 	case common.LogRetentionDaysOptionKey:
 		days, parseErr := common.ParseLogRetentionDays(value)
 		if parseErr != nil {

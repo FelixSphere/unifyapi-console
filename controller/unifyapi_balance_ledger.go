@@ -74,64 +74,85 @@ func (balanceLedgerHandler) Run(ctx context.Context, task *model.SystemTask, run
 		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusSucceeded, model.BalanceLedgerTaskResult{Skipped: "switch is off"}, nil)
 		return
 	}
-	state, err := model.GetBalanceLedgerState()
+	// Every state write below is a compare-and-set against what this run
+	// read: a node that stopped ledgering meanwhile has marked the state
+	// dirty, and that mark must win over anything this run concluded.
+	state, raw, err := model.LoadBalanceLedgerState()
 	if err != nil {
 		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, nil, err)
 		return
+	}
+	finish := func(result model.BalanceLedgerTaskResult, err error) {
+		status := model.SystemTaskStatusSucceeded
+		if err != nil {
+			status = model.SystemTaskStatusFailed
+		}
+		finishSystemTaskHandler(task, runnerID, status, result, err)
+	}
+	if state.Dirty || state.Generation == 0 {
+		next := model.BalanceLedgerState{Epoch: state.Epoch + 1, Generation: max(time.Now().Unix(), state.Generation+1)}
+		swapped, nextRaw, err := model.CompareAndSwapBalanceLedgerState(raw, next)
+		if err != nil || !swapped {
+			finish(model.BalanceLedgerTaskResult{Skipped: "state changed while starting an epoch"}, err)
+			return
+		}
+		state, raw = next, nextRaw
+		common.SysLog(fmt.Sprintf("balance ledger: epoch %d started (generation %d)", state.Epoch, state.Generation))
 	}
 	if state.OpenedAt == 0 {
 		result, err := openBalanceLedger(ctx, state)
 		if err != nil {
 			logger.LogError(ctx, "balance ledger: opening failed: "+err.Error())
-			finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, model.BalanceLedgerTaskResult{Opening: result}, err)
+			finish(model.BalanceLedgerTaskResult{Opening: result}, err)
 			return
 		}
-		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusSucceeded, model.BalanceLedgerTaskResult{Opening: result}, nil)
+		next := state
+		next.OpenedAt = time.Now().Unix()
+		swapped, _, err := model.CompareAndSwapBalanceLedgerState(raw, next)
+		if err != nil || !swapped {
+			finish(model.BalanceLedgerTaskResult{Opening: result, Skipped: "a node stopped ledgering during the opening; a new one will be taken"}, err)
+			return
+		}
+		common.SysLog(fmt.Sprintf("balance ledger: opened epoch %d: %v accounts", state.Epoch, result.Opened))
+		finish(model.BalanceLedgerTaskResult{Opening: result}, nil)
 		return
 	}
 	if !payload.Check && time.Since(time.Unix(state.CheckedAt, 0)) < balanceLedgerCheckEvery {
-		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusSucceeded, model.BalanceLedgerTaskResult{Skipped: "check not due"}, nil)
+		finish(model.BalanceLedgerTaskResult{Skipped: "check not due"}, nil)
 		return
 	}
 	report, err := model.CheckBalanceLedger(ctx, task.ID, balanceLedgerBatchPause)
 	if err != nil {
 		logger.LogError(ctx, "balance ledger: check failed: "+err.Error())
-		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, nil, err)
+		finish(model.BalanceLedgerTaskResult{}, err)
 		return
 	}
-	state.CheckedAt = time.Now().Unix()
-	if err := model.SaveBalanceLedgerState(state); err != nil {
-		logger.LogWarn(ctx, "balance ledger: check time not saved: "+err.Error())
+	next := state
+	next.CheckedAt = time.Now().Unix()
+	swapped, _, err := model.CompareAndSwapBalanceLedgerState(raw, next)
+	if err != nil || !swapped {
+		// A node stopped ledgering while the check ran: its differences may
+		// be that, not money. The next run opens a new epoch instead.
+		finish(model.BalanceLedgerTaskResult{Skipped: "a node stopped ledgering during the check; not reported"}, err)
+		return
 	}
 	raiseBalanceLedgerAlerts(ctx, report)
-	finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusSucceeded, model.BalanceLedgerTaskResult{Check: &report}, nil)
+	finish(model.BalanceLedgerTaskResult{Check: &report}, nil)
 }
 
+// openBalanceLedger waits until every node has had time to see the switch on
+// since the epoch began, then writes the epoch's opening rows.
 func openBalanceLedger(ctx context.Context, state model.BalanceLedgerState) (*model.BalanceLedgerOpeningResult, error) {
-	ready := time.Unix(model.BalanceLedgerObservedOnAt(), 0).Add(balanceLedgerOpeningDelay())
-	if wait := time.Until(ready); wait > 0 {
+	from := max(model.BalanceLedgerObservedOnAt(), state.Generation)
+	if wait := time.Until(time.Unix(from, 0).Add(balanceLedgerOpeningDelay())); wait > 0 {
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-time.After(wait):
 		}
 	}
-	if state.Generation == 0 {
-		state.Generation = time.Now().Unix()
-		if err := model.SaveBalanceLedgerState(state); err != nil {
-			return nil, err
-		}
-	}
 	result, err := model.OpenBalanceLedger(ctx, state.Generation, balanceLedgerBatchPause)
-	if err != nil {
-		return &result, err
-	}
-	state.OpenedAt = time.Now().Unix()
-	if err := model.SaveBalanceLedgerState(state); err != nil {
-		return &result, err
-	}
-	common.SysLog(fmt.Sprintf("balance ledger: opened generation %d: %v accounts", state.Generation, result.Opened))
-	return &result, nil
+	return &result, err
 }
 
 // balanceLedgerAlerts turns mismatches into the reconcile alert shape.

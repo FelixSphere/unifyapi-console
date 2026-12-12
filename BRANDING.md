@@ -1079,15 +1079,24 @@ outside a transaction (the relay's reserve and settle) gets one of its own so
 the balance and its row commit together; batched user deltas
 (`BATCH_UPDATE_ENABLED`) carry their rows in memory beside the delta and write
 both in one transaction at the flush.
+Every ledger-only statement inside a customer's transaction (the insert, and
+the before-value `SELECT ... FOR UPDATE` of an absolute write or a hard
+delete) runs under `SAVEPOINT balance_ledger` on PostgreSQL and MySQL, so its
+failure is rolled back alone; SQLite needs none.
 
 The `balance_ledger` system task (hourly wake, master only) writes one
 `opening` row per account the first time it runs after the switch goes on,
 waiting `max(3 x SYNC_FREQUENCY, 2 min)` so every node sees the switch first;
-saving the switch again resets the bookkeeping (options row
-`BalanceLedgerState`) and the next run opens again. After that it checks every
+any node that sees the switch off -- through the admin API or the options
+row edited in the database, which every node re-reads each sync -- marks the
+bookkeeping (options row `BalanceLedgerState`) dirty, and the next run starts
+a new epoch with a new opening. The task only ever changes that row by
+compare-and-set, so a run that started before the mark cannot erase it.
+After that it checks every
 account at least daily: balance = base.balance_after + the deltas after it,
 where the base is the latest opening or `checkpoint` row; a difference is
-re-read under the balance row's lock before it is reported, and logged as
+confirmed at a consistent moment (the balance row's lock is held only for
+two index lookups; the long sum runs unlocked) before it is reported, and logged as
 `RECONCILE critical [balance_ledger/<kind>:<id>] ledger-mismatch`. A GORM
 update of a balance column that no ledgered path made is counted and logged
 with its caller. Root API: `GET /api/balance-ledger/status`, `/mismatches`,
@@ -1097,7 +1106,7 @@ New files: `model/unifyapi_balance_ledger.go`,
 `model/unifyapi_balance_ledger_check.go`,
 `controller/unifyapi_balance_ledger.go`. Touch points in upstream files, all
 marked `UNIFYAPI-FORK`: `main.go` (migration, callbacks), `model/option.go`
-(the switch, reset on save), `model/user.go` (`IncreaseUserQuotaFor` /
+(the switch), `model/user.go` (`IncreaseUserQuotaFor` /
 `DecreaseUserQuotaFor`, the direct and batched writes, invite reward save,
 affiliate transfer, hard delete), `model/utils.go` (batch flush),
 `model/topup.go`, `model/checkin.go`, `model/redemption.go`,

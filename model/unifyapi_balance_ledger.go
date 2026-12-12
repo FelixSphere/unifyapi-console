@@ -98,8 +98,10 @@ const (
 // BalanceLedgerEntry is one change to one balance. Never updated or deleted by
 // the application.
 type BalanceLedgerEntry struct {
-	Id          int64  `json:"id" gorm:"primaryKey"`
-	CreatedAt   int64  `json:"created_at" gorm:"bigint;not null;index"`
+	Id        int64 `json:"id" gorm:"primaryKey;index:idx_balance_ledger_account,priority:3;index:idx_balance_ledger_base,priority:4"`
+	CreatedAt int64 `json:"created_at" gorm:"bigint;not null;index"`
+	// idx_balance_ledger_account ends in id so the check's "rows of this
+	// account after id N" is an index range, not a scan of its history.
 	AccountKind string `json:"account_kind" gorm:"type:varchar(16);not null;index:idx_balance_ledger_account,priority:1;index:idx_balance_ledger_base,priority:1"`
 	AccountId   int    `json:"account_id" gorm:"not null;index:idx_balance_ledger_account,priority:2;index:idx_balance_ledger_base,priority:2"`
 	Delta       int64  `json:"delta" gorm:"not null"`
@@ -143,6 +145,7 @@ func (m LedgerMeta) By(actorId int) LedgerMeta {
 
 var (
 	balanceLedgerOn          atomic.Bool
+	balanceLedgerDirtyMarked atomic.Bool
 	balanceLedgerObservedAt  atomic.Int64
 	balanceLedgerWritten     atomic.Int64
 	balanceLedgerFailures    atomic.Int64
@@ -154,14 +157,28 @@ var (
 func BalanceLedgerEnabled() bool { return balanceLedgerOn.Load() }
 
 // SetBalanceLedgerSwitch is called from the options loader on every node with
-// the option's value; "true" is on, anything else off.
+// the option's value -- on boot and on every options sync, so also when the
+// row was written straight into the database; "true" is on, anything else off.
+// A node that is off records it (markBalanceLedgerDirty) so the next opening
+// is taken afresh; until that is stored it retries on every sync.
 func SetBalanceLedgerSwitch(value string) {
 	on := value == "true"
-	if on && !balanceLedgerOn.Swap(on) {
-		balanceLedgerObservedAt.Store(time.Now().Unix())
+	if on {
+		balanceLedgerDirtyMarked.Store(false)
+		if !balanceLedgerOn.Swap(true) {
+			balanceLedgerObservedAt.Store(time.Now().Unix())
+		}
 		return
 	}
-	balanceLedgerOn.Store(on)
+	balanceLedgerOn.Store(false)
+	if balanceLedgerDirtyMarked.Load() || DB == nil {
+		return
+	}
+	if err := markBalanceLedgerDirty(); err != nil {
+		common.SysError("balance ledger: could not record that this node stopped ledgering (retried on the next options sync): " + err.Error())
+		return
+	}
+	balanceLedgerDirtyMarked.Store(true)
 }
 
 // BalanceLedgerObservedOnAt is when this process last saw the switch go on.
@@ -282,6 +299,39 @@ func recordBillingEntityChange(tx *gorm.DB, entity BillingEntity, delta int64, r
 	recordLedger(tx, LedgerAccountUser, entity.UserId, delta, balanceAfter)
 }
 
+// withLedgerSavepoint runs a ledger-only statement inside the customer's
+// transaction without being able to end it. On PostgreSQL a failed statement
+// aborts the whole transaction, and on MySQL a statement can fail in ways
+// (lock wait timeout, a cancelled query) that the customer's statements did
+// not; both get SAVEPOINT / ROLLBACK TO SAVEPOINT around every ledger
+// statement, so its failure is undone alone. SQLite rolls back only the
+// failed statement and needs none. Outside a transaction there is nothing to
+// protect. The one failure a savepoint cannot contain is an InnoDB deadlock,
+// which rolls back the whole transaction; the ledger's lock reads take the
+// lock the customer's own UPDATE takes next, and its inserts take no lock
+// another customer write waits on, so it adds no deadlock the customer's
+// statements could not already meet.
+// ledgerSavepointOnSQLite lets the tests, which run on SQLite, take the
+// savepoint path PostgreSQL and MySQL take.
+var ledgerSavepointOnSQLite = false
+
+func withLedgerSavepoint(tx *gorm.DB, fn func(db *gorm.DB) error) error {
+	db := tx.Session(&gorm.Session{NewDB: true, SkipDefaultTransaction: true, SkipHooks: true})
+	if !inTransaction(tx) || (common.UsingMainDatabase(common.DatabaseTypeSQLite) && !ledgerSavepointOnSQLite) {
+		return fn(db)
+	}
+	if err := db.SavePoint("balance_ledger").Error; err != nil {
+		return err
+	}
+	if err := fn(db); err != nil {
+		if rbErr := db.RollbackTo("balance_ledger").Error; rbErr != nil {
+			common.SysError("balance ledger: rollback to savepoint failed: " + rbErr.Error())
+		}
+		return err
+	}
+	return nil
+}
+
 func insertLedgerEntries(tx *gorm.DB, entries []BalanceLedgerEntry) {
 	if len(entries) == 0 {
 		return
@@ -291,20 +341,7 @@ func insertLedgerEntries(tx *gorm.DB, entries []BalanceLedgerEntry) {
 			balanceLedgerUnclassfied.Add(1)
 		}
 	}
-	db := tx.Session(&gorm.Session{NewDB: true, SkipDefaultTransaction: true, SkipHooks: true})
-	savepoint := inTransaction(tx) && common.UsingMainDatabase(common.DatabaseTypePostgreSQL)
-	if savepoint {
-		if err := db.SavePoint("balance_ledger").Error; err != nil {
-			noteLedgerFailure(err)
-			return
-		}
-	}
-	if err := db.Create(&entries).Error; err != nil {
-		if savepoint {
-			if rbErr := db.RollbackTo("balance_ledger").Error; rbErr != nil {
-				common.SysError("balance ledger: rollback to savepoint failed: " + rbErr.Error())
-			}
-		}
+	if err := withLedgerSavepoint(tx, func(db *gorm.DB) error { return db.Create(&entries).Error }); err != nil {
 		noteLedgerFailure(err)
 		return
 	}
@@ -327,16 +364,20 @@ func lockedLedgerBalance(tx *gorm.DB, kind string, accountId int) (int64, bool) 
 		return 0, false
 	}
 	var rows []int64
-	var err error
-	db := tx.Session(&gorm.Session{NewDB: true})
+	var model any
 	switch kind {
 	case LedgerAccountUser:
-		err = lockForUpdate(db.Model(&User{})).Where("id = ?", accountId).Pluck("quota", &rows).Error
+		model = &User{}
 	case LedgerAccountTenant:
-		err = lockForUpdate(db.Model(&Tenant{})).Where("id = ?", accountId).Pluck("quota", &rows).Error
+		model = &Tenant{}
 	default:
 		return 0, false
 	}
+	// Under the ledger's savepoint, so a failed or timed-out read is the
+	// ledger's failure, never the customer's transaction's.
+	err := withLedgerSavepoint(tx, func(db *gorm.DB) error {
+		return lockForUpdate(db.Model(model)).Where("id = ?", accountId).Pluck("quota", &rows).Error
+	})
 	if err != nil || len(rows) != 1 {
 		if err != nil {
 			noteLedgerFailure(err)
@@ -584,7 +625,13 @@ func recordLedgerClosing(tx *gorm.DB, kind string, accountId int) {
 		if table.kind != kind {
 			continue
 		}
-		balance, found, err := readLedgerBalance(tx, table, accountId, true)
+		var balance int64
+		var found bool
+		err := withLedgerSavepoint(tx, func(db *gorm.DB) error {
+			var err error
+			balance, found, err = readLedgerBalance(db, table, accountId, true)
+			return err
+		})
 		if err != nil {
 			noteLedgerFailure(err)
 			return

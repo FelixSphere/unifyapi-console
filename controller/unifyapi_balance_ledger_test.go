@@ -107,4 +107,20 @@ func TestBalanceLedgerTaskOpensThenReportsAWriteNobodyLedgered(t *testing.T) {
 	// Not due again within the day unless forced.
 	third := runBalanceLedgerTask(t, nil)
 	assert.Equal(t, "check not due", third.Skipped)
+
+	// The options row flipped off and on in the database: the node that saw
+	// it off marked the state, so the next run takes a new opening (which
+	// absorbs the earlier SQL edit) instead of checking against the old one.
+	require.NoError(t, db.Exec("UPDATE users SET quota = quota + 1 WHERE id = ?", user.Id).Error)
+	model.SetBalanceLedgerSwitch("false")
+	model.SetBalanceLedgerSwitch("true")
+	fourth := runBalanceLedgerTask(t, nil)
+	require.NotNil(t, fourth.Opening)
+	state, err = model.GetBalanceLedgerState()
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), state.Epoch)
+	assert.False(t, state.Dirty)
+	fifth := runBalanceLedgerTask(t, balanceLedgerTaskPayload{Check: true})
+	require.NotNil(t, fifth.Check)
+	assert.Zero(t, fifth.Check.MismatchCount)
 }

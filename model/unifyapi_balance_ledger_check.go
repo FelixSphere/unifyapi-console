@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -49,52 +50,81 @@ var balanceLedgerAccountTables = []balanceLedgerAccountTable{
 }
 
 // BalanceLedgerState is the bookkeeping kept in the options row
-// BalanceLedgerState. Saving BalanceLedgerEnabled resets it.
+// BalanceLedgerState. It is only ever changed by compare-and-set
+// (CompareAndSwapBalanceLedgerState), so a writer that read an older value
+// cannot overwrite a newer one.
+//
+// An opening holds only while no node has stopped ledgering since it was
+// taken. A node that sees the switch off -- however it got there: the admin
+// API, or the options row written straight into the database and picked up by
+// the next options sync -- sets Dirty before (or as) it stops writing rows.
+// The task, seeing Dirty, starts a new epoch with a new opening. A flip off
+// and back on that no node noticed stopped no node, and needs nothing.
 type BalanceLedgerState struct {
-	// Generation names the opening in progress or done; it is part of every
-	// opening row's unique key, so an interrupted opening resumes instead of
-	// writing a second opening for accounts it already opened.
+	// Epoch counts openings started; Generation (a unix time, never reused)
+	// names the current one in every opening row's unique key, so an
+	// interrupted opening resumes instead of writing a second opening.
+	Epoch      int64 `json:"epoch,omitempty"`
 	Generation int64 `json:"generation,omitempty"`
+	Dirty      bool  `json:"dirty,omitempty"`
 	OpenedAt   int64 `json:"opened_at,omitempty"`
 	CheckedAt  int64 `json:"checked_at,omitempty"`
 }
 
-func GetBalanceLedgerState() (BalanceLedgerState, error) {
+// LoadBalanceLedgerState returns the state and the stored text it came from,
+// for CompareAndSwapBalanceLedgerState. The row is created on first use.
+func LoadBalanceLedgerState() (BalanceLedgerState, string, error) {
 	var state BalanceLedgerState
-	var option Option
-	err := DB.Where(&Option{Key: BalanceLedgerStateOptionKey}).Limit(1).Find(&option).Error
-	if err != nil || option.Value == "" {
-		return state, err
+	option := Option{Key: BalanceLedgerStateOptionKey}
+	if err := DB.Where(&Option{Key: BalanceLedgerStateOptionKey}).Attrs(Option{Value: "{}"}).FirstOrCreate(&option).Error; err != nil {
+		return state, "", err
+	}
+	if option.Value == "" {
+		return state, "", nil
 	}
 	if err := common.UnmarshalJsonStr(option.Value, &state); err != nil {
-		return BalanceLedgerState{}, err
+		return BalanceLedgerState{}, option.Value, err
 	}
-	return state, nil
+	return state, option.Value, nil
 }
 
-func SaveBalanceLedgerState(state BalanceLedgerState) error {
-	value, err := common.Marshal(state)
+func GetBalanceLedgerState() (BalanceLedgerState, error) {
+	state, _, err := LoadBalanceLedgerState()
+	return state, err
+}
+
+// CompareAndSwapBalanceLedgerState stores next only if the row still holds
+// previous, and returns the stored text of next.
+func CompareAndSwapBalanceLedgerState(previous string, next BalanceLedgerState) (bool, string, error) {
+	value, err := common.Marshal(next)
 	if err != nil {
-		return err
+		return false, "", err
 	}
-	return saveOptionValue(DB, BalanceLedgerStateOptionKey, string(value))
+	result := DB.Model(&Option{}).Where(&Option{Key: BalanceLedgerStateOptionKey}).Where("value = ?", previous).
+		Update("value", string(value))
+	if result.Error != nil {
+		return false, "", result.Error
+	}
+	return result.RowsAffected == 1, string(value), nil
 }
 
-// resetBalanceLedgerStateOnSwitch: a ledger switched off misses every change
-// made while it is off, so switching it on again needs a new opening.
-func resetBalanceLedgerStateOnSwitch(key, value string) {
-	if key != BalanceLedgerOptionKey {
-		return
+// markBalanceLedgerDirty records that this node is not ledgering.
+func markBalanceLedgerDirty() error {
+	for attempt := 0; attempt < 5; attempt++ {
+		state, raw, err := LoadBalanceLedgerState()
+		if err != nil {
+			return err
+		}
+		if state.Dirty {
+			return nil
+		}
+		state.Dirty = true
+		swapped, _, err := CompareAndSwapBalanceLedgerState(raw, state)
+		if err != nil || swapped {
+			return err
+		}
 	}
-	common.OptionMapRWMutex.RLock()
-	current := common.OptionMap[BalanceLedgerOptionKey]
-	common.OptionMapRWMutex.RUnlock()
-	if current == value {
-		return
-	}
-	if err := SaveBalanceLedgerState(BalanceLedgerState{}); err != nil {
-		common.SysError("balance ledger: could not reset its state: " + err.Error())
-	}
+	return errors.New("balance ledger state kept changing")
 }
 
 func readLedgerBalance(tx *gorm.DB, table balanceLedgerAccountTable, accountId int, lock bool) (int64, bool, error) {
@@ -112,18 +142,24 @@ func readLedgerBalance(tx *gorm.DB, table balanceLedgerAccountTable, accountId i
 	return rows[0], true, nil
 }
 
-// ledgerExpectation is what the ledger says one account's balance is.
+// ledgerExpectation is what the ledger says one account's balance is, from
+// the rows with id up to MaxId.
 type ledgerExpectation struct {
 	BaseId           int64
 	Expected         int64
 	EntriesSinceBase int64
+	MaxId            int64
 }
 
-func ledgerExpectationFor(tx *gorm.DB, kind string, accountId int) (ledgerExpectation, error) {
-	db := tx.Session(&gorm.Session{NewDB: true})
+var ledgerBaseReasons = []string{string(LedgerReasonOpening), string(LedgerReasonCheckpoint)}
+
+// ledgerExpectationUpTo reads the account's base and sums the rows after it
+// up to maxId. It takes no lock and may be long for an account with a long
+// history since its base, so it is never run while a balance row is locked.
+func ledgerExpectationUpTo(db *gorm.DB, kind string, accountId int, maxId int64) (ledgerExpectation, error) {
+	db = db.Session(&gorm.Session{NewDB: true})
 	var base BalanceLedgerEntry
-	err := db.Where("account_kind = ? AND account_id = ? AND reason IN ?", kind, accountId,
-		[]string{string(LedgerReasonOpening), string(LedgerReasonCheckpoint)}).
+	err := db.Where("account_kind = ? AND account_id = ? AND reason IN ? AND id <= ?", kind, accountId, ledgerBaseReasons, maxId).
 		Order("id desc").Limit(1).Find(&base).Error
 	if err != nil {
 		return ledgerExpectation{}, err
@@ -134,7 +170,7 @@ func ledgerExpectationFor(tx *gorm.DB, kind string, accountId int) (ledgerExpect
 	}
 	if err := db.Model(&BalanceLedgerEntry{}).
 		Select("COALESCE(SUM(delta), 0) AS total, COUNT(*) AS count").
-		Where("account_kind = ? AND account_id = ? AND id > ?", kind, accountId, base.Id).
+		Where("account_kind = ? AND account_id = ? AND id > ? AND id <= ?", kind, accountId, base.Id, maxId).
 		Scan(&since).Error; err != nil {
 		return ledgerExpectation{}, err
 	}
@@ -142,7 +178,68 @@ func ledgerExpectationFor(tx *gorm.DB, kind string, accountId int) (ledgerExpect
 	if base.Id > 0 && base.BalanceAfter != nil {
 		expected += *base.BalanceAfter
 	}
-	return ledgerExpectation{BaseId: base.Id, Expected: expected, EntriesSinceBase: since.Count}, nil
+	return ledgerExpectation{BaseId: base.Id, Expected: expected, EntriesSinceBase: since.Count, MaxId: maxId}, nil
+}
+
+// extendLedgerExpectation folds in the account's rows after exp.MaxId, in id
+// order. Run under the balance row's lock, it reads only what was written
+// since the unlocked part, an index range on (account_kind, account_id, id).
+func extendLedgerExpectation(db *gorm.DB, exp ledgerExpectation, kind string, accountId int) (ledgerExpectation, error) {
+	var rows []BalanceLedgerEntry
+	if err := db.Session(&gorm.Session{NewDB: true}).
+		Select("id, delta, reason, balance_after").
+		Where("account_kind = ? AND account_id = ? AND id > ?", kind, accountId, exp.MaxId).
+		Order("id").Find(&rows).Error; err != nil {
+		return exp, err
+	}
+	for _, row := range rows {
+		exp.MaxId = row.Id
+		if (row.Reason == string(LedgerReasonOpening) || row.Reason == string(LedgerReasonCheckpoint)) && row.BalanceAfter != nil {
+			exp.BaseId, exp.Expected, exp.EntriesSinceBase = row.Id, *row.BalanceAfter, 0
+			continue
+		}
+		exp.Expected += row.Delta
+		exp.EntriesSinceBase++
+	}
+	return exp, nil
+}
+
+// ledgerExpectationFor is the account's expectation from the rows now
+// visible, without locks. Used only as a first, cheap pass: a row of this
+// account still uncommitted below a committed one would be missed, so a
+// difference found here is confirmed by ledgerSnapshot before it is reported.
+func ledgerExpectationFor(db *gorm.DB, kind string, accountId int) (ledgerExpectation, error) {
+	exp, err := ledgerExpectationUpTo(db, kind, accountId, math.MaxInt64)
+	if err != nil {
+		return exp, err
+	}
+	return extendLedgerExpectation(db, exp, kind, accountId)
+}
+
+// ledgerSnapshot compares one account at one consistent moment while holding
+// its balance row's lock only for two index lookups. Every ledgered write of
+// the account holds that lock until its row commits, so while we hold it every
+// row of the account is committed: the balance read then, and the account's
+// largest ledger id M, describe the same moment. The sum up to M (which may be
+// long) is then taken with no lock held; rows at or below M can no longer
+// change, the table being append-only.
+func ledgerSnapshot(table balanceLedgerAccountTable, accountId int) (int64, ledgerExpectation, bool, error) {
+	var balance, maxId int64
+	var found bool
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		var err error
+		balance, found, err = readLedgerBalance(tx, table, accountId, true)
+		if err != nil || !found {
+			return err
+		}
+		return tx.Model(&BalanceLedgerEntry{}).Select("COALESCE(MAX(id), 0)").
+			Where("account_kind = ? AND account_id = ?", table.kind, accountId).Scan(&maxId).Error
+	})
+	if err != nil || !found {
+		return 0, ledgerExpectation{}, found, err
+	}
+	exp, err := ledgerExpectationUpTo(DB, table.kind, accountId, maxId)
+	return balance, exp, true, err
 }
 
 func ledgerBaseRow(kind string, accountId int, reason LedgerReason, key string, balance int64) BalanceLedgerEntry {
@@ -270,30 +367,32 @@ func CheckBalanceLedger(ctx context.Context, checkRunId int64, pause time.Durati
 			}
 			for _, row := range rows {
 				report.Accounts++
-				expectation, err := ledgerExpectationFor(DB, table.kind, row.Id)
+				hint, err := ledgerExpectationFor(DB, table.kind, row.Id)
 				if err != nil {
 					return report, err
 				}
-				if expectation.Expected != row.Balance {
-					mismatch, err := confirmLedgerMismatch(table, row.Id)
-					if err != nil {
-						return report, err
-					}
-					if mismatch != nil {
-						report.MismatchCount++
-						if len(report.Mismatches) < maxReportedBalanceLedgerMismatches {
-							report.Mismatches = append(report.Mismatches, *mismatch)
-						} else {
-							report.Truncated = true
-						}
-						continue
-					}
-				}
-				report.Consistent++
-				if expectation.EntriesSinceBase == 0 {
+				if hint.Expected == row.Balance && hint.EntriesSinceBase == 0 {
+					report.Consistent++
 					continue
 				}
-				written, err := checkpointLedgerAccount(table, row.Id, checkRunId)
+				mismatch, snapshot, err := confirmLedgerMismatch(table, row.Id)
+				if err != nil {
+					return report, err
+				}
+				if mismatch != nil {
+					report.MismatchCount++
+					if len(report.Mismatches) < maxReportedBalanceLedgerMismatches {
+						report.Mismatches = append(report.Mismatches, *mismatch)
+					} else {
+						report.Truncated = true
+					}
+					continue
+				}
+				report.Consistent++
+				if snapshot.EntriesSinceBase == 0 {
+					continue
+				}
+				written, err := checkpointLedgerAccount(table, row.Id, snapshot, checkRunId)
 				if err != nil {
 					return report, err
 				}
@@ -311,46 +410,37 @@ func CheckBalanceLedger(ctx context.Context, checkRunId int64, pause time.Durati
 	return report, nil
 }
 
-func confirmLedgerMismatch(table balanceLedgerAccountTable, accountId int) (*BalanceLedgerMismatch, error) {
-	var mismatch *BalanceLedgerMismatch
-	err := DB.Transaction(func(tx *gorm.DB) error {
-		balance, found, err := readLedgerBalance(tx, table, accountId, true)
-		if err != nil || !found {
-			return err
-		}
-		expectation, err := ledgerExpectationFor(tx, table.kind, accountId)
-		if err != nil {
-			return err
-		}
-		if expectation.Expected == balance {
-			return nil
-		}
-		mismatch = &BalanceLedgerMismatch{
-			AccountKind:      table.kind,
-			AccountId:        accountId,
-			Balance:          balance,
-			LedgerBalance:    expectation.Expected,
-			Difference:       balance - expectation.Expected,
-			BaseEntryId:      expectation.BaseId,
-			EntriesSinceBase: expectation.EntriesSinceBase,
-		}
-		return nil
-	})
-	return mismatch, err
+func confirmLedgerMismatch(table balanceLedgerAccountTable, accountId int) (*BalanceLedgerMismatch, ledgerExpectation, error) {
+	balance, exp, found, err := ledgerSnapshot(table, accountId)
+	if err != nil || !found || exp.Expected == balance {
+		return nil, exp, err
+	}
+	return &BalanceLedgerMismatch{
+		AccountKind:      table.kind,
+		AccountId:        accountId,
+		Balance:          balance,
+		LedgerBalance:    exp.Expected,
+		Difference:       balance - exp.Expected,
+		BaseEntryId:      exp.BaseId,
+		EntriesSinceBase: exp.EntriesSinceBase,
+	}, exp, nil
 }
 
-func checkpointLedgerAccount(table balanceLedgerAccountTable, accountId int, checkRunId int64) (bool, error) {
+// checkpointLedgerAccount moves the account's base forward. exp must come
+// from ledgerSnapshot and match its balance; under the lock only the rows
+// written since that snapshot are added before the balance is compared again.
+func checkpointLedgerAccount(table balanceLedgerAccountTable, accountId int, exp ledgerExpectation, checkRunId int64) (bool, error) {
 	written := false
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		balance, found, err := readLedgerBalance(tx, table, accountId, true)
 		if err != nil || !found {
 			return err
 		}
-		expectation, err := ledgerExpectationFor(tx, table.kind, accountId)
+		current, err := extendLedgerExpectation(tx, exp, table.kind, accountId)
 		if err != nil {
 			return err
 		}
-		if expectation.Expected != balance || expectation.EntriesSinceBase == 0 {
+		if current.Expected != balance || current.EntriesSinceBase == 0 {
 			return nil
 		}
 		key := fmt.Sprintf("checkpoint:%d:%s:%d", checkRunId, table.kind, accountId)

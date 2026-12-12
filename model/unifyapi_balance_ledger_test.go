@@ -248,6 +248,17 @@ func TestBalanceLedgerChangesNothingTheCustomerOrAuditorSees(t *testing.T) {
 	assert.Zero(t, report.MismatchCount, "%+v", report.Mismatches)
 	assert.Positive(t, report.Checkpointed)
 
+	// And again on the savepoint path PostgreSQL and MySQL take.
+	ledgerTestDB(t, true)
+	ledgerSavepointOnSQLite = true
+	t.Cleanup(func() { ledgerSavepointOnSQLite = false })
+	runMoneyScenario(t)
+	require.Equal(t, off, snapshotMoneyWorld(t))
+	report, err = CheckBalanceLedger(context.Background(), 2, 0)
+	require.NoError(t, err)
+	assert.Zero(t, report.MismatchCount, "%+v", report.Mismatches)
+	ledgerSavepointOnSQLite = false
+
 	// The hard-deleted login closed out on the ledger before its row went.
 	var erinRows []BalanceLedgerEntry
 	require.NoError(t, DB.Where("reason = ?", LedgerReasonAccountDeleted).Find(&erinRows).Error)
@@ -311,22 +322,44 @@ func TestBalanceLedgerRowsSayWhyEachBalanceMoved(t *testing.T) {
 	assert.Equal(t, 1, override.ActorId)
 }
 
-// A failing ledger insert never fails, and never changes, the customer's write.
+// A failing ledger statement never fails, and never changes, the customer's
+// write: neither on the plain path (SQLite) nor on the savepoint path
+// PostgreSQL and MySQL take, where the failed statement runs inside the
+// customer's transaction.
 func TestBalanceLedgerWriteFailureLeavesTheBalanceWriteAlone(t *testing.T) {
-	ledgerTestDB(t, true)
-	user := &User{Username: "solo", Password: "x", Role: common.RoleAdminUser, Status: common.UserStatusEnabled, Quota: 1000, AffCode: "solo"}
-	require.NoError(t, DB.Create(user).Error)
-	require.NoError(t, DB.Migrator().DropTable(&BalanceLedgerEntry{}))
-	before := GetBalanceLedgerCounters()
+	for _, savepoints := range []bool{false, true} {
+		t.Run(fmt.Sprintf("savepoints=%v", savepoints), func(t *testing.T) {
+			ledgerTestDB(t, true)
+			ledgerSavepointOnSQLite = savepoints
+			t.Cleanup(func() { ledgerSavepointOnSQLite = false })
+			tenant := &Tenant{Name: "w", Slug: "w", Status: TenantStatusEnabled, Quota: 500}
+			require.NoError(t, DB.Create(tenant).Error)
+			member := &User{Username: "member", Password: "x", Status: common.UserStatusEnabled, TenantId: tenant.Id, Quota: 25, AffCode: "m"}
+			user := &User{Username: "solo", Password: "x", Role: common.RoleAdminUser, Status: common.UserStatusEnabled, Quota: 1000, AffCode: "solo"}
+			require.NoError(t, DB.Create(member).Error)
+			require.NoError(t, DB.Create(user).Error)
+			require.NoError(t, DB.Migrator().DropTable(&BalanceLedgerEntry{}))
+			before := GetBalanceLedgerCounters()
 
-	require.NoError(t, TryDecreaseUserQuotaFor(LedgerFor(LedgerReasonConsumeReserve, "request", "r"), user.Id, 100))
-	require.NoError(t, DecreaseUserQuotaFor(LedgerFor(LedgerReasonConsumeSettle, "request", "r"), user.Id, 30, false))
-	require.NoError(t, IncreaseUserQuotaFor(LedgerFor(LedgerReasonConsumeRefund, "request", "r"), user.Id, 5, false))
-	require.NoError(t, SetUserQuotaFor(LedgerFor(LedgerReasonAdminAdjust, "top_up", "t"), user.Id, 2000))
-	require.NoError(t, DecreaseUserQuotaFor(LedgerFor(LedgerReasonConsumeSettle, "request", "r"), user.Id, 1, false))
+			require.NoError(t, TryDecreaseUserQuotaFor(LedgerFor(LedgerReasonConsumeReserve, "request", "r"), user.Id, 100))
+			require.NoError(t, DecreaseUserQuotaFor(LedgerFor(LedgerReasonConsumeSettle, "request", "r"), user.Id, 30, false))
+			require.NoError(t, IncreaseUserQuotaFor(LedgerFor(LedgerReasonConsumeRefund, "request", "r"), user.Id, 5, false))
+			require.NoError(t, SetUserQuotaFor(LedgerFor(LedgerReasonAdminAdjust, "top_up", "t"), user.Id, 2000))
+			require.NoError(t, DecreaseUserQuotaFor(LedgerFor(LedgerReasonConsumeSettle, "request", "r"), user.Id, 1, false))
+			require.NoError(t, DB.Transaction(func(tx *gorm.DB) error {
+				_, err := IncreaseUserQuotaWithTx(WithLedger(tx, LedgerFor(LedgerReasonTopUp, "top_up", "x")), member.Id, 50)
+				return err
+			}))
+			require.NoError(t, (&User{Id: member.Id}).HardDelete())
 
-	assert.Equal(t, int64(1999), ledgerAccountBalance(t, LedgerAccountUser, user.Id))
-	assert.Equal(t, before.Failures+5, GetBalanceLedgerCounters().Failures)
+			assert.Equal(t, int64(1999), ledgerAccountBalance(t, LedgerAccountUser, user.Id))
+			assert.Equal(t, int64(550), ledgerAccountBalance(t, LedgerAccountTenant, tenant.Id))
+			var gone int64
+			require.NoError(t, DB.Unscoped().Model(&User{}).Where("id = ?", member.Id).Count(&gone).Error)
+			assert.Zero(t, gone)
+			assert.Equal(t, before.Failures+7, GetBalanceLedgerCounters().Failures)
+		})
+	}
 }
 
 // Concurrent relay writes on one shared wallet and on one batched login: every
@@ -455,21 +488,37 @@ func TestBalanceLedgerCountsAnUnledgeredWrite(t *testing.T) {
 	assert.Equal(t, before+1, GetBalanceLedgerCounters().Unledgered)
 }
 
-// Switching the ledger on or off starts a new opening; any other option save
-// leaves its bookkeeping alone.
-func TestSavingTheSwitchResetsTheOpening(t *testing.T) {
-	ledgerTestDB(t, false)
-	require.NoError(t, SaveBalanceLedgerState(BalanceLedgerState{Generation: 1, OpenedAt: 2, CheckedAt: 3}))
-	common.OptionMap[BalanceLedgerOptionKey] = "true"
-	resetBalanceLedgerStateOnSwitch(BalanceLedgerOptionKey, "true")
-	state, err := GetBalanceLedgerState()
+// A node that sees the switch off records it, whichever way the switch got
+// there: through the options sync (a row written straight into the database
+// arrives exactly like this), not only through the admin API.
+func TestANodeThatSeesTheSwitchOffMarksTheOpeningStale(t *testing.T) {
+	ledgerTestDB(t, true)
+	_, raw, err := LoadBalanceLedgerState()
 	require.NoError(t, err)
-	assert.Equal(t, int64(2), state.OpenedAt)
+	opened := BalanceLedgerState{Epoch: 1, Generation: 5, OpenedAt: 6}
+	swapped, openedRaw, err := CompareAndSwapBalanceLedgerState(raw, opened)
+	require.NoError(t, err)
+	require.True(t, swapped)
 
-	resetBalanceLedgerStateOnSwitch(BalanceLedgerOptionKey, "false")
-	state, err = GetBalanceLedgerState()
+	require.NoError(t, updateOptionMap(BalanceLedgerOptionKey, "false"))
+	assert.False(t, BalanceLedgerEnabled())
+	state, _, err := LoadBalanceLedgerState()
 	require.NoError(t, err)
-	assert.Equal(t, BalanceLedgerState{}, state)
+	assert.Equal(t, BalanceLedgerState{Epoch: 1, Generation: 5, OpenedAt: 6, Dirty: true}, state)
+
+	// A writer holding the state from before the switch flipped cannot
+	// overwrite the mark.
+	stale := opened
+	stale.CheckedAt = 7
+	swapped, _, err = CompareAndSwapBalanceLedgerState(openedRaw, stale)
+	require.NoError(t, err)
+	assert.False(t, swapped)
+	state, _, err = LoadBalanceLedgerState()
+	require.NoError(t, err)
+	assert.True(t, state.Dirty)
+
+	require.NoError(t, updateOptionMap(BalanceLedgerOptionKey, "true"))
+	assert.True(t, BalanceLedgerEnabled())
 }
 
 func benchmarkConsumePath(b *testing.B, on bool) {
@@ -508,3 +557,30 @@ func benchmarkConsumePath(b *testing.B, on bool) {
 // One request's wallet writes (reserve, then settle) with the ledger off and on.
 func BenchmarkConsumePathLedgerOff(b *testing.B) { benchmarkConsumePath(b, false) }
 func BenchmarkConsumePathLedgerOn(b *testing.B)  { benchmarkConsumePath(b, true) }
+
+// The check sums an account's history without a lock up to a fixed id and,
+// under the lock, adds only what came after; a base row (opening or
+// checkpoint) arriving in that tail restarts the sum from it.
+func TestLedgerExpectationAddsOnlyTheTailUnderTheLock(t *testing.T) {
+	ledgerTestDB(t, true)
+	after := func(v int64) *int64 { return &v }
+	rows := []BalanceLedgerEntry{
+		{AccountKind: LedgerAccountTenant, AccountId: 9, Delta: 100, Reason: string(LedgerReasonOpening), BalanceAfter: after(100)},
+		{AccountKind: LedgerAccountTenant, AccountId: 9, Delta: -10, Reason: string(LedgerReasonConsumeSettle)},
+		{AccountKind: LedgerAccountTenant, AccountId: 8, Delta: 999, Reason: string(LedgerReasonTopUp)},
+		{AccountKind: LedgerAccountTenant, AccountId: 9, Delta: -5, Reason: string(LedgerReasonConsumeSettle)},
+		{AccountKind: LedgerAccountTenant, AccountId: 9, Delta: 0, Reason: string(LedgerReasonCheckpoint), BalanceAfter: after(85)},
+		{AccountKind: LedgerAccountTenant, AccountId: 9, Delta: -1, Reason: string(LedgerReasonConsumeSettle)},
+	}
+	require.NoError(t, DB.Create(&rows).Error)
+
+	head, err := ledgerExpectationUpTo(DB, LedgerAccountTenant, 9, rows[1].Id)
+	require.NoError(t, err)
+	assert.Equal(t, ledgerExpectation{BaseId: rows[0].Id, Expected: 90, EntriesSinceBase: 1, MaxId: rows[1].Id}, head)
+	full, err := extendLedgerExpectation(DB, head, LedgerAccountTenant, 9)
+	require.NoError(t, err)
+	assert.Equal(t, ledgerExpectation{BaseId: rows[4].Id, Expected: 84, EntriesSinceBase: 1, MaxId: rows[5].Id}, full)
+	direct, err := ledgerExpectationFor(DB, LedgerAccountTenant, 9)
+	require.NoError(t, err)
+	assert.Equal(t, full.Expected, direct.Expected)
+}
