@@ -5595,6 +5595,17 @@
     "{{count}} not registered": "{{count}} 件未登録",
     "{{margin}} ({{percent}})": "{{margin}}（{{percent}}）",
     "{{count}} of {{total}}": "{{count}}/{{total}}",
-    "Losses / zero margin only": "赤字/利益ゼロのみ"
+    "Losses / zero margin only": "赤字/利益ゼロのみ",
+    "Vendor / Interface": "ベンダー / インターフェース",
+    "Kimi": "Kimi",
+    "Qwen": "Qwen",
+    "Doubao": "Doubao",
+    "Multiple vendors": "複数ベンダー",
+    "OpenAI-compatible": "OpenAI 互換",
+    "Anthropic native": "Anthropic ネイティブ",
+    "Gemini native": "Gemini ネイティブ",
+    "AWS Bedrock": "AWS Bedrock",
+    "Vertex": "Vertex",
+    "Azure OpenAI": "Azure OpenAI"
   }
 }

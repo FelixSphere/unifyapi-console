@@ -5595,6 +5595,17 @@
     "{{count}} not registered": "{{count}} non enregistré(s)",
     "{{margin}} ({{percent}})": "{{margin}} ({{percent}})",
     "{{count}} of {{total}}": "{{count}} sur {{total}}",
-    "Losses / zero margin only": "Pertes / marge nulle uniquement"
+    "Losses / zero margin only": "Pertes / marge nulle uniquement",
+    "Vendor / Interface": "Fournisseur / Interface",
+    "Kimi": "Kimi",
+    "Qwen": "Qwen",
+    "Doubao": "Doubao",
+    "Multiple vendors": "Plusieurs fournisseurs",
+    "OpenAI-compatible": "Compatible OpenAI",
+    "Anthropic native": "Anthropic natif",
+    "Gemini native": "Gemini natif",
+    "AWS Bedrock": "AWS Bedrock",
+    "Vertex": "Vertex",
+    "Azure OpenAI": "Azure OpenAI"
   }
 }

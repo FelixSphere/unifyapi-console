@@ -5599,6 +5599,17 @@
     "{{count}} not registered": "{{count}} 項未登記",
     "{{margin}} ({{percent}})": "{{margin}}（{{percent}}）",
     "{{count}} of {{total}}": "{{count}}/{{total}}",
-    "Losses / zero margin only": "只看虧損/零利潤"
+    "Losses / zero margin only": "只看虧損/零利潤",
+    "Vendor / Interface": "廠商 / 介面",
+    "Kimi": "Kimi",
+    "Qwen": "通義千問 Qwen",
+    "Doubao": "豆包 Doubao",
+    "Multiple vendors": "多廠商",
+    "OpenAI-compatible": "OpenAI 相容",
+    "Anthropic native": "Anthropic 原生",
+    "Gemini native": "Gemini 原生",
+    "AWS Bedrock": "AWS Bedrock",
+    "Vertex": "Vertex",
+    "Azure OpenAI": "Azure OpenAI"
   }
 }

@@ -5595,6 +5595,17 @@
     "{{count}} not registered": "{{count}} не указано",
     "{{margin}} ({{percent}})": "{{margin}} ({{percent}})",
     "{{count}} of {{total}}": "{{count}} из {{total}}",
-    "Losses / zero margin only": "Только убыток / нулевая маржа"
+    "Losses / zero margin only": "Только убыток / нулевая маржа",
+    "Vendor / Interface": "Вендор / Интерфейс",
+    "Kimi": "Kimi",
+    "Qwen": "Qwen",
+    "Doubao": "Doubao",
+    "Multiple vendors": "Несколько вендоров",
+    "OpenAI-compatible": "Совместимый с OpenAI",
+    "Anthropic native": "Нативный Anthropic",
+    "Gemini native": "Нативный Gemini",
+    "AWS Bedrock": "AWS Bedrock",
+    "Vertex": "Vertex",
+    "Azure OpenAI": "Azure OpenAI"
   }
 }

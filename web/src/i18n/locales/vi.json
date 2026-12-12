@@ -5595,6 +5595,17 @@
     "{{count}} not registered": "{{count}} chưa đăng ký",
     "{{margin}} ({{percent}})": "{{margin}} ({{percent}})",
     "{{count}} of {{total}}": "{{count}}/{{total}}",
-    "Losses / zero margin only": "Chỉ lỗ / không lãi"
+    "Losses / zero margin only": "Chỉ lỗ / không lãi",
+    "Vendor / Interface": "Nhà cung cấp / Giao thức",
+    "Kimi": "Kimi",
+    "Qwen": "Qwen",
+    "Doubao": "Doubao",
+    "Multiple vendors": "Nhiều nhà cung cấp",
+    "OpenAI-compatible": "Tương thích OpenAI",
+    "Anthropic native": "Anthropic gốc",
+    "Gemini native": "Gemini gốc",
+    "AWS Bedrock": "AWS Bedrock",
+    "Vertex": "Vertex",
+    "Azure OpenAI": "Azure OpenAI"
   }
 }

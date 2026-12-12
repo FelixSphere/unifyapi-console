@@ -54,7 +54,6 @@ import {
 } from '@/lib/currency'
 import { formatTimestampToDate } from '@/lib/format'
 import { ROLE } from '@/lib/roles'
-import { truncateText } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
 import { getCodexUsage } from '../api'
@@ -67,6 +66,8 @@ import {
   getChannelDisplayIcon,
   MIXED_MODEL_VENDOR,
   getChannelTypeLabel,
+  getChannelInterfaceLabel,
+  getChannelModelVendorLabel,
   getResponseTimeConfig,
   isMultiKeyChannel,
   parseModelsList,
@@ -714,15 +715,18 @@ export function useChannelsColumns(
                   )}
                   <UpstreamUpdateTags channel={channel} />
                 </div>
+                {/* UNIFYAPI-FORK: the remark is an operator's note; one
+                  faint, truncated line so it never competes with the name.
+                  The full text is on hover. */}
                 {channel.remark && (
                   <TooltipProvider delay={200}>
                     <Tooltip>
                       <TooltipTrigger
                         render={
-                          <span className='text-muted-foreground text-xs' />
+                          <span className='text-muted-foreground/70 block max-w-[16rem] truncate text-[11px] leading-tight' />
                         }
                       >
-                        {truncateText(channel.remark, 40)}
+                        {channel.remark}
                       </TooltipTrigger>
                       <TooltipContent side='bottom' className='max-w-xs'>
                         {channel.remark}
@@ -741,7 +745,8 @@ export function useChannelsColumns(
       // Type column
       {
         accessorKey: 'type',
-        header: t('Type'),
+        // UNIFYAPI-FORK: the models' vendor, with the API protocol under it.
+        header: t('Vendor / Interface'),
         cell: ({ row }) => {
           const isTagRow = isTagAggregateRow(row.original)
 
@@ -761,6 +766,8 @@ export function useChannelsColumns(
           const typeNameKey = getChannelTypeLabel(type)
           const typeName = t(typeNameKey)
           const channel = row.original as Channel
+          const vendorKey = getChannelModelVendorLabel(channel.model_vendor)
+          const interfaceName = t(getChannelInterfaceLabel(type))
           // UNIFYAPI-FORK: the models' vendor, not the API type, when known.
           const iconName = getChannelDisplayIcon(channel)
           const mixedVendors = channel.model_vendor === MIXED_MODEL_VENDOR
@@ -805,15 +812,22 @@ export function useChannelsColumns(
                       <div className='max-w-full min-w-0 overflow-hidden' />
                     }
                   >
-                    <ProviderBadge
-                      iconKey={`${iconName}.Color`}
-                      iconSize={18}
-                      label={typeName}
-                      colorText={false}
-                      copyable={false}
-                      showDot={false}
-                      className='max-w-full min-w-0 overflow-hidden'
-                    />
+                    <div className='flex max-w-full min-w-0 flex-col'>
+                      <ProviderBadge
+                        iconKey={`${iconName}.Color`}
+                        iconSize={18}
+                        label={vendorKey ? t(vendorKey) : interfaceName}
+                        colorText={false}
+                        copyable={false}
+                        showDot={false}
+                        className='max-w-full min-w-0 overflow-hidden'
+                      />
+                      {vendorKey && (
+                        <span className='text-muted-foreground truncate pl-[26px] text-[11px] leading-tight'>
+                          {interfaceName}
+                        </span>
+                      )}
+                    </div>
                   </TooltipTrigger>
                   <TooltipContent side='top'>
                     {mixedVendors
