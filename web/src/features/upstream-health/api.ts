@@ -148,3 +148,51 @@ export async function getUpstreamHealthSeries(
   }
   return res.data.data
 }
+
+// UNIFYAPI-FORK: the contract SLA, month to date, per group x model.
+export type ContractSLALevel = 'ok' | 'warning' | 'critical'
+
+export type ContractSLARow = {
+  group: string
+  model: string
+  valid: number
+  failed: number
+  windows_with_min_valid: number
+  failure_windows: number
+  availability_to_date_percent: string
+  level: ContractSLALevel
+}
+
+export type ContractSLAOverview = {
+  period: {
+    month: string
+    utc_offset_minutes: number
+    windows_total: number
+    windows_elapsed: number
+    complete: boolean
+  }
+  thresholds: {
+    warning_below_percent: string
+    critical_below_percent: string
+    window_error_rate_above_percent: string
+  }
+  rows: ContractSLARow[]
+  unattributed_platform_refusals: {
+    start: string
+    start_ts: number
+    refusals: number
+    reasons: Record<string, number>
+  }[]
+  unattributed_platform_refusals_total: number
+  aggregator: HealthAggregator
+}
+
+export async function getContractSLAOverview(): Promise<ContractSLAOverview> {
+  const res = await api.get<Envelope<ContractSLAOverview>>(
+    '/api/sla/contract/overview'
+  )
+  if (!res.data.success) {
+    throw new Error(res.data.message || 'failed to load the contract SLA')
+  }
+  return res.data.data
+}

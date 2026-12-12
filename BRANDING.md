@@ -576,7 +576,8 @@ to say what the client received.
 every request refused after `TokenAuth` accepted its key, has exactly one row
 whose `other.sla.final` is `true`: the consume row on success, the last
 attempt's error row on failure, or a refusal row. Its keys are `final`,
-`status` (HTTP status sent to the client), `stream_error` (a stream that
+`status` (HTTP status sent to the client; 499 when the caller had closed the
+connection before the answer, which then reached nobody), `stream_error` (a stream that
 failed after its 200; `status` stays 200), `attempts`, `channels`, `switched`,
 `upstream_status`, `upstream_kind` (`ok`, `http_error`, `bad_response`,
 `timeout`, `connect_error`, `tls_error`, `client_gone`, `not_sent`),
@@ -744,6 +745,95 @@ files, all marked `UNIFYAPI-FORK`: `main.go` (migration, start),
 `router/api-router.go` (routes, RootAuth), `model/option.go` (save-time check
 of the rules), `web/src/hooks/use-sidebar-data.ts` (sidebar entry,
 `SUPER_ADMIN`); `web/src/routeTree.gen.ts` is regenerated.
+
+### Contract SLA monitor (unreleased)
+
+A customer contract's Appendix 2 sets availability per model type per
+calendar month: per five-minute window, failed / valid requests (deemed 0
+under 5 valid requests); availability = 1 - sum of window rates / (12 x 24 x
+days); commitment 99.5%. Main contract 3.3 counts our upstreams' failures
+except a global outage published on the upstream's status page.
+
+- **Rollup.** `sla_contract_buckets`, one row per pricing group x
+  customer-facing model x five-minute window x channel, one counter per
+  class. The master node folds new `logs` rows (types 2 and 5) into it once
+  a minute from the cursor option `SLAContractLogCursor`, written in the same
+  transaction; first start backfills from the start of the current UTC month
+  less a day; rows younger than 15 s wait; skipped at 70% host CPU; windows
+  older than 400 days are deleted daily. `SLA_CONTRACT_AGGREGATOR=off` stops
+  it. Not run against a ClickHouse log store. A row counts only if it is a
+  customer relay row: a pricing group, an API key (channel tests and the
+  playground have none), and `other.sla` with `final` or `aggregate` (a
+  counter row stands for `count` requests). Rows without `other.sla` are
+  counted as `untracked`. Refusal counter rows with no group (the 503s sent
+  before the key is read, and the counter's overflow) are kept under the
+  empty group and model when their class is a failure, and shown in the
+  overview as unattributed platform refusals per window; no customer's
+  figure reads them.
+- **Classification** is `service.ClassifySLAContractRow`, one table
+  (`SLAContractClasses`, served with the API). Where the rows cannot settle
+  a question the request counts as failed: our figure must be at least as
+  strict as the one the customer can compute from the same rows. `ok`;
+  failed `failed_upstream_error` (upstream 5xx, timeout, connection, TLS,
+  unusable answer, including one that arrived after the caller left),
+  `failed_upstream_refused` (supplier 401/402/404/429, a 403 without a
+  content-filter signature, any other upstream 4xx but 400/413/422),
+  `failed_stream_broken`, `failed_no_channel`, `failed_platform` (overload,
+  our channel limit, internal error, panic, any refusal of ours no rule
+  recognises), `user_rate_limit` (our per-user limits are set by us, not by
+  the user, so exclusion 5 does not apply until the operator records
+  otherwise); not valid `invalid_auth`, `invalid_balance`, `invalid_request`
+  (400/413/422); excluded `content_filter` (our word filter, or an upstream
+  403 carrying one of `service.SLAContentFilterSignatures`), `burst`
+  (surge protection shed), `maintenance` (valid, not failed); neither
+  `client_closed` (sla.status 499, or a pre-499 row with upstream_kind
+  client_gone, or a caller who left mid-stream, when the upstream itself
+  had not failed).
+- **Operator-kept exclusions**, options validated on save:
+  `SLAContractExclusionWindows` (`[{start, end, kind: maintenance |
+  customer_attack | burst, reason, groups?, models?}]`) and
+  `SLAContractUpstreamOutages` (`[{vendor?, channel_ids?, models?, start,
+  end, source}]`, vendor as `service.ModelTokenVendor` names it). Applied only
+  to five-minute windows that lie entirely inside the span (a partly covered
+  window keeps its failures); they move failures out of "failed" and keep
+  the requests valid. An outage excuses only upstream 5xx, unusable answers
+  and broken streams, never a refusal of our account there, "no channel" or
+  a failure of our own.
+  `SLAContractUTCOffsetMinutes` (default 480: UTC+8, Malaysia, contract
+  jurisdiction) sets the calendar.
+- **Arithmetic** is exact (`math/big.Rat`); shown values are rounded to 6
+  decimals (9 for the sum of rates), halves away from zero.
+- **API**, RootAuth: `GET /api/sla/contract?group=&month=YYYY-MM[&model=]`
+  (operator view, failure windows with reasons), `GET
+  /api/sla/contract/report?group=&month=[&format=json|csv]` (customer report:
+  model names the customer called, counts, windows and excluded periods by
+  reason only, never a channel, upstream, vendor or status-page URL), `GET
+  /api/sla/contract/overview[?month=]` (every group x model, to date).
+- **Daily check**: system task `sla_contract_monitor` (option
+  `SLAContractMonitorEnabled`, default on): month to date below 99.8% is a
+  warning, below 99.5% critical, and a warning per model for windows of the
+  last day with at least 5 valid requests above 5%; on the first of a month
+  the month just ended is checked too. A warning also fires when the rollup
+  is behind, measured as log rows past its cursor (more than 100 000) or no
+  completed tick for an hour, never by the age of the last row; the task
+  result's `rollup_check` says ok, behind, pending, or skipped and why (not
+  the master node, aggregator off). Findings have the reconcile alerts'
+  shape and go where they go: `logger.LogWarn` ("SLA <severity> [...]") and
+  the task row's result.
+- **Page**: a "Contract SLA, month to date" card on Upstream Health.
+
+New files: `model/unifyapi_sla_contract.go`,
+`model/unifyapi_sla_contract_exclusions.go`,
+`service/unifyapi_sla_contract.go`,
+`service/unifyapi_sla_contract_aggregator.go`,
+`service/unifyapi_sla_contract_report.go`,
+`controller/unifyapi_sla_contract.go`, `router/unifyapi_sla_contract.go`,
+`web/src/features/upstream-health/components/contract-sla.tsx`. Touch points
+in upstream files, all marked `UNIFYAPI-FORK`: `main.go` (migration, start),
+`router/api-router.go` (routes), `model/option.go` (save-time checks),
+`model/system_task.go` (task type), `controller/system_task_handlers.go`
+(registration), and in `web/` `features/upstream-health/index.tsx`,
+`api.ts` and the seven locale files.
 
 ### Vendor-scoped API keys (unreleased)
 

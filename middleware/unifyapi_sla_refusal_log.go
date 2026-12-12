@@ -113,6 +113,10 @@ func RecordFinalRelayError(c *gin.Context, apiErr *types.NewAPIError, duringAtte
 	if outcome.UpstreamKind() == common.SLAUpstreamNotSent {
 		refusedBy = SLARefusedBy(c, status, code)
 	}
+	// The caller has gone: sla.status becomes 499 (common.SLAStatusClientClosed).
+	if c.Request.Context().Err() != nil {
+		outcome.NoteCallerGone()
+	}
 	writeFinalRelayRow(c, outcome, finalRelayRow{
 		status:    status,
 		code:      code,
@@ -166,13 +170,16 @@ type finalRelayRow struct {
 }
 
 func writeFinalRelayRow(c *gin.Context, outcome *common.SLAOutcome, final finalRelayRow) {
+	sla := outcome.Record(true, final.status, false, final.refusedBy)
+	sla.Panic = final.panicked
 	key := refusalCountKey{
 		userId:    c.GetInt("id"),
 		tokenId:   c.GetInt("token_id"),
 		tokenName: c.GetString("token_name"),
 		model:     c.GetString("original_model"),
 		group:     c.GetString("group"),
-		status:    final.status,
+		// What the client got: 499 when nobody was left to receive it.
+		status:    sla.Status,
 		code:      final.code,
 		refusedBy: final.refusedBy,
 	}
@@ -180,8 +187,6 @@ func writeFinalRelayRow(c *gin.Context, outcome *common.SLAOutcome, final finalR
 		refusalCounts.add(key)
 		return
 	}
-	sla := outcome.Record(true, final.status, false, final.refusedBy)
-	sla.Panic = final.panicked
 	other := map[string]interface{}{
 		"error_type":   final.errorType,
 		"error_code":   final.code,
