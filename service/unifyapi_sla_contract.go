@@ -102,14 +102,17 @@ type SLAContractRow struct {
 	Aggregate bool
 	Count     int
 	// sla.status: what the client was sent; other.status_code when absent.
-	Status          int
-	RefusedBy       string
-	UpstreamKind    string
-	UpstreamStatus  int
-	StreamError     bool
-	StreamEndReason string
-	ErrorCode       string
-	Degraded        bool
+	Status         int
+	RefusedBy      string
+	UpstreamKind   string
+	UpstreamStatus int
+	// The last attempt actually sent (sla.last_upstream_*).
+	LastUpstreamKind   string
+	LastUpstreamStatus int
+	StreamError        bool
+	StreamEndReason    string
+	ErrorCode          string
+	Degraded           bool
 	// The row's error text: content, error_code, error_type and
 	// admin_info.upstream_error, lower-cased, for the content-filter
 	// signatures.
@@ -153,16 +156,16 @@ func slaParameterErrorStatus(status int) bool {
 	return status == http.StatusBadRequest || status == http.StatusRequestEntityTooLarge || status == http.StatusUnprocessableEntity
 }
 
-// slaUpstreamFailed reports whether the upstream attempt itself failed,
-// whatever became of the caller.
-func slaUpstreamFailed(row SLAContractRow) bool {
-	switch row.UpstreamKind {
-	case common.SLAUpstreamTimeout, common.SLAUpstreamConnectError, common.SLAUpstreamTLSError, common.SLAUpstreamBadResponse:
+// slaAttemptDidNotSucceed reports whether an upstream attempt ended in
+// anything but a success: a timeout, a connection or TLS error, an unusable
+// answer, or any non-2xx status.
+func slaAttemptDidNotSucceed(kind string, status int) bool {
+	switch kind {
+	case common.SLAUpstreamTimeout, common.SLAUpstreamConnectError, common.SLAUpstreamTLSError, common.SLAUpstreamBadResponse,
+		common.SLAUpstreamHTTPError:
 		return true
-	case common.SLAUpstreamHTTPError:
-		return row.UpstreamStatus >= 500
 	}
-	return false
+	return status >= 300
 }
 
 // ClassifySLAContractRow returns the contract class of a final relay row, or
@@ -180,12 +183,23 @@ func ClassifySLAContractRow(row SLAContractRow) string {
 		return ""
 	}
 	status := row.Status
-	// Nobody received an answer. Rows written before sla.status said 499
-	// carried the relay's 500 with upstream_kind client_gone.
-	// An upstream that failed after the caller left still failed: the caller
-	// may have left because of it.
-	if (status == common.SLAStatusClientClosed || (status >= 400 && row.UpstreamKind == common.SLAUpstreamClientGone)) && !slaUpstreamFailed(row) {
-		return SLAClassClientClosed
+	// Nobody received an answer (499; rows written before 499 carried the
+	// relay's 500 with upstream_kind client_gone). That wins only when nothing
+	// on our side had gone wrong first: with a refusal of ours, or an upstream
+	// attempt that did not succeed (this one or the last one sent), the
+	// request is classified by that, and the caller may have left because of
+	// it.
+	if status == common.SLAStatusClientClosed || (status >= 400 && row.UpstreamKind == common.SLAUpstreamClientGone) {
+		switch {
+		case row.RefusedBy != "":
+		case slaAttemptDidNotSucceed(row.UpstreamKind, row.UpstreamStatus):
+		case slaAttemptDidNotSucceed(row.LastUpstreamKind, row.LastUpstreamStatus):
+			// The final step was the caller leaving between attempts; the
+			// attempt before it is what our side came to.
+			row.UpstreamKind, row.UpstreamStatus = row.LastUpstreamKind, row.LastUpstreamStatus
+		default:
+			return SLAClassClientClosed
+		}
 	}
 	if row.Type == model.LogTypeConsume && status < 400 {
 		if !row.StreamError {
@@ -278,6 +292,8 @@ type slaContractLogOther struct {
 		UpstreamKind   string  `json:"upstream_kind"`
 		UpstreamStatus *int    `json:"upstream_status"`
 		RefusedBy      *string `json:"refused_by"`
+		LastKind       *string `json:"last_upstream_kind"`
+		LastStatus     *int    `json:"last_upstream_status"`
 		Degraded       bool    `json:"degraded"`
 	} `json:"sla"`
 	StatusCode int    `json:"status_code"`
@@ -331,6 +347,12 @@ func SLAContractRowFromLog(row model.SLAContractLogRow) (SLAContractRow, bool) {
 	}
 	if sla.RefusedBy != nil {
 		out.RefusedBy = *sla.RefusedBy
+	}
+	if sla.LastKind != nil {
+		out.LastUpstreamKind = *sla.LastKind
+	}
+	if sla.LastStatus != nil {
+		out.LastUpstreamStatus = *sla.LastStatus
 	}
 	out.ErrorCode = other.ErrorCode
 	out.ErrorText = strings.ToLower(strings.Join([]string{row.Content, other.ErrorCode, other.ErrorType, other.AdminInfo.UpstreamError}, "\n"))
