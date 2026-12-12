@@ -197,6 +197,9 @@ func GetChannelCost(c *gin.Context) {
 		ModelCount      int      `json:"model_count"`
 		UncataloguedNum int      `json:"uncatalogued_count"`
 		Uncatalogued    []string `json:"uncatalogued_models,omitempty"`
+		// UNIFYAPI-FORK: "<id>:<model>" entries, keyed by model, so the screen
+		// does not hide a rate that overrides the channel's.
+		ModelCostRatios map[string]float64 `json:"model_cost_ratios,omitempty"`
 	}
 
 	rows := make([]channelCost, 0, len(channels))
@@ -244,6 +247,7 @@ func GetChannelCost(c *gin.Context) {
 			ModelCount:      modelCount,
 			UncataloguedNum: len(uncatalogued),
 			Uncatalogued:    sample,
+			ModelCostRatios: ratio_setting.GetChannelModelCostRatios(channel.Id),
 		})
 	}
 
@@ -283,6 +287,18 @@ func UpdateChannelCost(c *gin.Context) {
 		}
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": "渠道成本未保存", "errors": messages})
 		return
+	}
+
+	// UNIFYAPI-FORK: the upstream cost screen edits channel entries only. A
+	// save from it carries no "<id>:<model>" keys, and must not wipe the ones
+	// written by script or the option API, so they are kept. A request that
+	// names any per-model key is the whole table, as before.
+	if !hasModelCostRatioKey(req.CostRatios) {
+		for key, ratio := range ratio_setting.GetChannelCostRatioCopy() {
+			if ratio_setting.IsChannelModelCostRatioKey(key) {
+				req.CostRatios[key] = ratio
+			}
+		}
 	}
 
 	encoded, err := common.Marshal(req.CostRatios)
@@ -355,4 +371,13 @@ func joinStrings(values []string, sep string) string {
 		out += value
 	}
 	return out
+}
+
+func hasModelCostRatioKey(ratios map[string]float64) bool {
+	for key := range ratios {
+		if ratio_setting.IsChannelModelCostRatioKey(key) {
+			return true
+		}
+	}
+	return false
 }
