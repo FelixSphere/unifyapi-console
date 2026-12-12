@@ -980,11 +980,16 @@ only: billing and routing are untouched.
   does not carry it): `GET /api/channel/margins?ids=1,2,...` (at most 1000)
   returns per channel a summary (cost and sell ranges, worst margin, loss,
   zero, unregistered and disabled row counts, status) and the per model x
-  group rows. `GET /api/channel/?margin=problem` lists only channels with a
-  loss or zero row, for root only; anyone else's request ignores it.
+  group rows. Each row says whether it is first tier (the highest enabled
+  priority of its group x model, judged against every channel, so the route
+  that carries the traffic); the summary counts first-tier rows at a loss, at
+  zero or with no registered cost. `GET /api/channel/?margin=problem` lists
+  only channels with a loss or zero row, `?margin=first_tier` only those with
+  a first-tier problem; root only, anyone else's request ignores both.
 - **Page**: root-only "Supplier cost", "Sell price" and "Margin" columns in
-  list and card mode, the breakdown on hover or click, and a "Losses / zero
-  margin only" toggle. Same PR, same page: the type column is now "Vendor /
+  list and card mode, the breakdown on hover or click (each row marked
+  Primary or Fallback), and two filters: "Primary route losses only" and
+  "All losses, fallbacks included". Same PR, same page: the type column is now "Vendor /
   Interface" (the models' vendor, the API protocol under it, so a Kimi
   channel on the OpenAI protocol no longer reads "OpenAI"); the remark is one
   faint truncated line with the full text on hover; the "Sub2API Accounts"
