@@ -9,7 +9,9 @@ Fork changes are catalogued in BRANDING.md (AGPLv3 s.7(c) change marking).
 import { describe, test } from 'bun:test'
 import assert from 'node:assert/strict'
 
+import type { Channel } from '../../types'
 import {
+  aggregateChannelsByTag,
   getChannelDisplayIcon,
   getChannelModelVendorIcon,
   getChannelTypeIcon,
@@ -48,5 +50,36 @@ describe('channel vendor icon', () => {
         getChannelTypeIcon(14)
       )
     }
+  })
+})
+
+describe('tag aggregate vendor', () => {
+  const child = (id: number, tag: string, model_vendor: string | null) =>
+    ({
+      id,
+      tag,
+      model_vendor,
+      type: 1,
+      group: 'default',
+      used_quota: 0,
+      response_time: 0,
+      priority: 0,
+      weight: 0,
+      status: 1,
+    }) as unknown as Channel
+
+  test('one vendor, mixed, and unknown children', () => {
+    const rows = aggregateChannelsByTag([
+      child(1, 'a', 'anthropic'),
+      child(2, 'a', 'anthropic'),
+      child(3, 'b', 'anthropic'),
+      child(4, 'b', 'openai'),
+      child(5, 'c', null),
+      child(6, 'c', 'zai'),
+    ])
+    const byTag = Object.fromEntries(rows.map((row) => [row.tag, row]))
+    assert.equal(byTag.a.model_vendor, 'anthropic')
+    assert.equal(byTag.b.model_vendor, 'mixed')
+    assert.equal(byTag.c.model_vendor, 'zai')
   })
 })

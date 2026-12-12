@@ -749,6 +749,19 @@ export function aggregateChannelsByTag(
       })
     }
 
+    // UNIFYAPI-FORK: the children's model vendor when they share one,
+    // otherwise mixed. Children the server could not place are left out.
+    if (childCount === 1) {
+      tagRow.model_vendor = channel.model_vendor
+    } else if (
+      channel.model_vendor &&
+      tagRow.model_vendor !== channel.model_vendor
+    ) {
+      tagRow.model_vendor = tagRow.model_vendor
+        ? MIXED_MODEL_VENDOR
+        : channel.model_vendor
+    }
+
     // Aggregate status (enabled if any child is enabled)
     if (channel.status === 1) {
       tagRow.status = 1
