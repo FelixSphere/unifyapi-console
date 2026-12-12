@@ -66,7 +66,10 @@ describe('vendor-scoped API keys', () => {
 
   test('creating a key requires a vendor when the server offers any', () => {
     const values = { ...getApiKeyFormDefaultValues(false), name: 'key' }
-    assert.equal(getApiKeyFormSchema(t, 5, true).safeParse(values).success, false)
+    assert.equal(
+      getApiKeyFormSchema(t, 5, true).safeParse(values).success,
+      false
+    )
     assert.equal(
       getApiKeyFormSchema(t, 5, true).safeParse({ ...values, vendor: 'zai' })
         .success,

@@ -71,9 +71,7 @@ export async function getTokenAutoGroups(): Promise<
 }
 
 // UNIFYAPI-FORK: the vendors this login may bind a key to, with its discount.
-export async function getTokenVendors(): Promise<
-  ApiResponse<TokenVendorList>
-> {
+export async function getTokenVendors(): Promise<ApiResponse<TokenVendorList>> {
   const res = await api.get('/api/user/self/vendors')
   return res.data
 }
