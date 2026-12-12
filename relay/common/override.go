@@ -531,9 +531,18 @@ func checkConditions(data []byte, contextJSON string, conditions []ConditionOper
 func checkSingleCondition(data []byte, contextJSON string, condition ConditionOperation) (bool, error) {
 	// 处理负数索引
 	path := processNegativeIndex(data, condition.Path)
-	value := gjson.GetBytes(data, path)
-	if !value.Exists() && contextJSON != "" {
-		value = gjson.Get(contextJSON, condition.Path)
+	var value gjson.Result
+	// UNIFYAPI-FORK: server-derived keys are never read from the body; see
+	// unifyapi_override_context_keys.go.
+	if isServerContextConditionPath(condition.Path) {
+		if contextJSON != "" {
+			value = gjson.Get(contextJSON, condition.Path)
+		}
+	} else {
+		value = gjson.GetBytes(data, path)
+		if !value.Exists() && contextJSON != "" {
+			value = gjson.Get(contextJSON, condition.Path)
+		}
 	}
 	if !value.Exists() {
 		if condition.PassMissingKey {
