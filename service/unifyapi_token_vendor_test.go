@@ -45,6 +45,23 @@ func TestModelTokenVendorDerivation(t *testing.T) {
 		"claude-mythos-5-2":   TokenVendorAnthropicCVP,
 		"claude-opus-5-cvp":   TokenVendorAnthropicCVP,
 		"claude-sonnet-5-cvp": TokenVendorAnthropicCVP,
+		// Google's embeddings share OpenAI's family name.
+		"text-embedding-004":              "google",
+		"text-embedding-005":              "google",
+		"text-multilingual-embedding-002": "google",
+		"text-embedding-3-small":          "openai",
+		"text-moderation-stable":          "openai",
+		"text-moderation-latest":          "openai",
+		"omni-moderation-latest":          "openai",
+		// A provider prefix is stripped before the family is read.
+		"google/gemini-3-pro":         "google",
+		"anthropic/claude-opus-5":     "anthropic",
+		"openai/gpt-5.4":              "openai",
+		"x-ai/grok-4.7":               "xai",
+		"moonshotai/kimi-k3":          "moonshotai",
+		"z-ai/glm-5":                  "zai",
+		"anthropic/claude-mythos-5-1": TokenVendorAnthropicCVP,
+		"acme/house-model-1":          "",
 		// Unplaceable: no vendor key can call it.
 		"house-model-1": "",
 		"":              "",

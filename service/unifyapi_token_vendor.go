@@ -124,7 +124,13 @@ var modelFamilyPrefixes = []struct {
 	{"o4-", "openai"},
 	{"dall-e", "openai"},
 	{"sora", "openai"},
+	// Google's text-embedding-004/005 share OpenAI's family name; the order
+	// of this list matters, the first match wins.
+	{"text-embedding-00", "google"},
+	{"text-multilingual-embedding", "google"},
 	{"text-embedding", "openai"},
+	{"text-moderation", "openai"},
+	{"omni-moderation", "openai"},
 	{"whisper", "openai"},
 	{"tts-", "openai"},
 	{"codex", "openai"},
@@ -169,14 +175,21 @@ func ModelTokenVendor(model string) string {
 	if IsAnthropicCVPModel(model) {
 		return TokenVendorAnthropicCVP
 	}
-	for _, name := range []string{model, ratio_setting.FormatMatchingModelName(model)} {
+	// "google/gemini-3-pro", "x-ai/grok-4.7": the family is after the
+	// provider prefix. The full name is still tried in the catalogue first,
+	// in case an admin priced it under that exact name.
+	bare := model
+	if slash := strings.LastIndex(model, "/"); slash >= 0 {
+		bare = model[slash+1:]
+	}
+	for _, name := range []string{model, ratio_setting.FormatMatchingModelName(model), bare} {
 		if entry, ok := ratio_setting.CatalogEntryFor(name); ok {
 			if vendor, known := catalogueVendorAliases[strings.ToLower(strings.TrimSpace(entry.Vendor))]; known {
 				return vendor
 			}
 		}
 	}
-	lower := strings.ToLower(model)
+	lower := strings.ToLower(bare)
 	for _, family := range modelFamilyPrefixes {
 		if strings.HasPrefix(lower, family.prefix) {
 			return family.vendor
