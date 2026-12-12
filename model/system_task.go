@@ -38,6 +38,10 @@ const (
 	// UNIFYAPI-FORK: the daily contract SLA check, see
 	// controller/unifyapi_sla_contract.go
 	SystemTaskTypeSLAContractMonitor = "sla_contract_monitor"
+
+	// UNIFYAPI-FORK: the daily channel margin check, see
+	// controller/unifyapi_channel_margin.go
+	SystemTaskTypeChannelMarginMonitor = "channel_margin_monitor"
 )
 
 var ErrSystemTaskLockLost = errors.New("system task lock lost")
