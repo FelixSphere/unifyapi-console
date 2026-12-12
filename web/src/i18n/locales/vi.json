@@ -5609,6 +5609,13 @@
     "Azure OpenAI": "Azure OpenAI",
     "Supplier cost, sell price and worst margin per channel": "Giá nhập, giá bán và biên lợi nhuận thấp nhất theo kênh",
     "Fractions of the official list price. Open a channel row for its models and groups.": "Tỷ lệ so với giá niêm yết chính thức. Mở hàng của kênh để xem mô hình và nhóm.",
-    "{{count}} zero": "{{count}} không lãi"
+    "{{count}} zero": "{{count}} không lãi",
+    "mixed": "khác nhau",
+    "Set priority on each channel. One value for the whole tag would erase the supplier order.": "Đặt độ ưu tiên cho từng kênh. Một giá trị cho cả thẻ sẽ xóa thứ tự nhà cung cấp.",
+    "Overwrite every channel in this tag?": "Ghi đè mọi kênh trong thẻ này?",
+    "Counting the channels with tag \"{{tag}}\"…": "Đang đếm các kênh có thẻ \"{{tag}}\"…",
+    "This writes {{fields}} on all {{count}} channels with tag \"{{tag}}\".": "Thao tác này ghi {{fields}} cho tất cả {{count}} kênh có thẻ \"{{tag}}\".",
+    "Every one of them gets the SAME value, replacing its own. Differences between them, such as which supplier serves which models, are lost.": "Tất cả đều nhận CÙNG một giá trị, thay cho giá trị riêng. Khác biệt giữa chúng, ví dụ nhà cung cấp nào phục vụ mô hình nào, sẽ mất.",
+    "Overwrite all": "Ghi đè tất cả"
   }
 }

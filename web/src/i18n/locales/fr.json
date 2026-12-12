@@ -5609,6 +5609,13 @@
     "Azure OpenAI": "Azure OpenAI",
     "Supplier cost, sell price and worst margin per channel": "Coût fournisseur, prix de vente et pire marge par canal",
     "Fractions of the official list price. Open a channel row for its models and groups.": "Fractions du prix catalogue officiel. Ouvrez la ligne d'un canal pour ses modèles et groupes.",
-    "{{count}} zero": "{{count}} sans marge"
+    "{{count}} zero": "{{count}} sans marge",
+    "mixed": "variable",
+    "Set priority on each channel. One value for the whole tag would erase the supplier order.": "Réglez la priorité canal par canal. Une seule valeur pour tout le tag effacerait l'ordre des fournisseurs.",
+    "Overwrite every channel in this tag?": "Écraser tous les canaux de ce tag ?",
+    "Counting the channels with tag \"{{tag}}\"…": "Comptage des canaux avec le tag « {{tag}} »…",
+    "This writes {{fields}} on all {{count}} channels with tag \"{{tag}}\".": "Ceci écrit {{fields}} sur les {{count}} canaux avec le tag « {{tag}} ».",
+    "Every one of them gets the SAME value, replacing its own. Differences between them, such as which supplier serves which models, are lost.": "Chacun reçoit la MÊME valeur, qui remplace la sienne. Leurs différences, par exemple quel fournisseur sert quels modèles, sont perdues.",
+    "Overwrite all": "Tout écraser"
   }
 }

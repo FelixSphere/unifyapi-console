@@ -574,6 +574,15 @@ export async function getTagModels(
   return res.data
 }
 
+// UNIFYAPI-FORK: how many channels a tag-wide edit overwrites (every channel
+// with the tag, whatever the list's filters show).
+export async function getTagChannelCount(
+  tag: string
+): Promise<{ success: boolean; message?: string; data?: { count: number } }> {
+  const res = await api.get('/api/channel/tag/count', { params: { tag } })
+  return res.data
+}
+
 // ============================================================================
 // Utility Functions
 // ============================================================================

@@ -293,3 +293,33 @@ func TestChannelListMarginFilterIsRootOnly(t *testing.T) {
 		"a loss (412) and a zero margin (501); an unregistered cost (600) is not a known loss")
 	assert.ElementsMatch(t, []int{412, 500, 501, 600}, list(common.RoleAdminUser), "ignored for an admin who is not root")
 }
+
+func TestTagChannelCountCountsEveryChannelOfTheTag(t *testing.T) {
+	db := setupChannelMarginDB(t)
+	kingdee, shared := "kingdee", "shared"
+	for id, tag := range map[int]*string{586: &kingdee, 604: &kingdee, 607: &kingdee, 560: &shared, 1: nil} {
+		status := common.ChannelStatusEnabled
+		if id == 607 {
+			status = common.ChannelStatusManuallyDisabled
+		}
+		require.NoError(t, db.Create(&model.Channel{Id: id, Name: fmt.Sprint(id), Status: status, Tag: tag}).Error)
+	}
+	count := func(tag string) (int, int64) {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodGet, "/api/channel/tag/count?tag="+tag, nil)
+		GetTagChannelCount(c)
+		var body struct {
+			Data struct {
+				Count int64 `json:"count"`
+			} `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(w.Body.Bytes(), &body))
+		return w.Code, body.Data.Count
+	}
+	code, n := count("kingdee")
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, int64(3), n, "a disabled channel is overwritten by a tag edit too")
+	code, _ = count("")
+	assert.Equal(t, http.StatusBadRequest, code)
+}

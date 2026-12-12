@@ -5609,6 +5609,13 @@
     "Azure OpenAI": "Azure OpenAI",
     "Supplier cost, sell price and worst margin per channel": "チャネル別の仕入価格、販売価格、最小粗利",
     "Fractions of the official list price. Open a channel row for its models and groups.": "公式定価に対する倍率です。モデルとグループはチャネル行で確認できます。",
-    "{{count}} zero": "{{count}} 利益ゼロ"
+    "{{count}} zero": "{{count}} 利益ゼロ",
+    "mixed": "混在",
+    "Set priority on each channel. One value for the whole tag would erase the supplier order.": "優先度はチャネルごとに設定してください。タグ全体に同じ値を設定すると仕入先の順序が失われます。",
+    "Overwrite every channel in this tag?": "このタグのすべてのチャネルを上書きしますか？",
+    "Counting the channels with tag \"{{tag}}\"…": "タグ「{{tag}}」のチャネルを数えています…",
+    "This writes {{fields}} on all {{count}} channels with tag \"{{tag}}\".": "タグ「{{tag}}」の全 {{count}} チャネルに{{fields}}を書き込みます。",
+    "Every one of them gets the SAME value, replacing its own. Differences between them, such as which supplier serves which models, are lost.": "すべてのチャネルが【同じ】値で上書きされます。どの仕入先がどのモデルを提供するかなど、チャネルごとの違いは失われます。",
+    "Overwrite all": "すべて上書き"
   }
 }

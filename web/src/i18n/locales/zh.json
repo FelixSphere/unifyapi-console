@@ -5683,6 +5683,13 @@
     "Azure OpenAI": "Azure OpenAI",
     "Supplier cost, sell price and worst margin per channel": "按渠道的进货价、售价与最差毛利",
     "Fractions of the official list price. Open a channel row for its models and groups.": "均为官方原价的倍数。展开渠道行可查看各模型与分组。",
-    "{{count}} zero": "{{count}} 零利润"
+    "{{count}} zero": "{{count}} 零利润",
+    "mixed": "不一致",
+    "Set priority on each channel. One value for the whole tag would erase the supplier order.": "请逐个渠道设置优先级。给整个标签设同一个值会抹掉供应商顺序。",
+    "Overwrite every channel in this tag?": "覆盖该标签下的所有渠道？",
+    "Counting the channels with tag \"{{tag}}\"…": "正在统计标签“{{tag}}”下的渠道…",
+    "This writes {{fields}} on all {{count}} channels with tag \"{{tag}}\".": "这会把{{fields}}写入标签“{{tag}}”下全部 {{count}} 个渠道。",
+    "Every one of them gets the SAME value, replacing its own. Differences between them, such as which supplier serves which models, are lost.": "它们都会被设成【同一个】值，替换各自原来的值。渠道之间的差异（例如哪个供应商提供哪些模型）将会丢失。",
+    "Overwrite all": "全部覆盖"
   }
 }

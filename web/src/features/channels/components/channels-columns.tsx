@@ -203,42 +203,29 @@ function PriorityCell({ channel }: { channel: Channel }) {
   )
 }
 
+// UNIFYAPI-FORK: read-only. A tag holds all of one customer's suppliers,
+// ordered by priority (Flatkey first, others by cost, OpenRouter last); one
+// tag-wide value would erase that order. Priority is set per channel.
 function TagPriorityCell({ channel }: { channel: TagRow }) {
   const { t } = useTranslation()
-  const queryClient = useQueryClient()
-  const priority = channel.priority
-  const [confirmOpen, setConfirmOpen] = useState(false)
-  const [pendingValue, setPendingValue] = useState<number | null>(null)
-  const tag = channel.tag || ''
-  const channelCount = channel.children?.length || 0
-
+  const mixed = channel.priority === null || channel.priority === undefined
   return (
-    <>
-      <NumericSpinnerInput
-        value={priority ?? 0}
-        onChange={(value) => {
-          setPendingValue(value)
-          setConfirmOpen(true)
-        }}
-        min={-999}
-      />
-      <ConfirmDialog
-        open={confirmOpen}
-        onOpenChange={setConfirmOpen}
-        title={t('Confirm Batch Update')}
-        desc={t(
-          'This will update the priority to {{value}} for all {{count}} channel(s) with tag "{{tag}}". Continue?',
-          { value: pendingValue, count: channelCount, tag }
-        )}
-        confirmText={t('Update')}
-        handleConfirm={() => {
-          if (pendingValue !== null) {
-            handleUpdateTagField(tag, 'priority', pendingValue, queryClient)
+    <TooltipProvider delay={200}>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <span className='text-muted-foreground inline-flex h-7 items-center px-2 text-sm tabular-nums' />
           }
-          setConfirmOpen(false)
-        }}
-      />
-    </>
+        >
+          {mixed ? t('mixed') : channel.priority}
+        </TooltipTrigger>
+        <TooltipContent side='top' className='max-w-xs'>
+          {t(
+            'Set priority on each channel. One value for the whole tag would erase the supplier order.'
+          )}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   )
 }
 

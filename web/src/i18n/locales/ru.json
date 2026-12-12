@@ -5609,6 +5609,13 @@
     "Azure OpenAI": "Azure OpenAI",
     "Supplier cost, sell price and worst margin per channel": "Закупочная цена, цена продажи и худшая маржа по каналам",
     "Fractions of the official list price. Open a channel row for its models and groups.": "Доли официальной прейскурантной цены. Откройте строку канала, чтобы увидеть модели и группы.",
-    "{{count}} zero": "{{count}} без маржи"
+    "{{count}} zero": "{{count}} без маржи",
+    "mixed": "разные",
+    "Set priority on each channel. One value for the whole tag would erase the supplier order.": "Задавайте приоритет для каждого канала. Одно значение на весь тег сотрёт порядок поставщиков.",
+    "Overwrite every channel in this tag?": "Перезаписать все каналы с этим тегом?",
+    "Counting the channels with tag \"{{tag}}\"…": "Подсчёт каналов с тегом «{{tag}}»…",
+    "This writes {{fields}} on all {{count}} channels with tag \"{{tag}}\".": "Будут записаны {{fields}} во все {{count}} каналов с тегом «{{tag}}».",
+    "Every one of them gets the SAME value, replacing its own. Differences between them, such as which supplier serves which models, are lost.": "Каждый получит ОДНО И ТО ЖЕ значение вместо своего. Различия между ними, например какой поставщик обслуживает какие модели, будут потеряны.",
+    "Overwrite all": "Перезаписать все"
   }
 }
