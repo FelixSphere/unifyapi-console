@@ -10,6 +10,7 @@ import { describe, test } from 'bun:test'
 import assert from 'node:assert/strict'
 
 import {
+  aggregateTagMargin,
   channelHasMarginProblem,
   formatFractionRange,
   formatListFraction,
@@ -76,5 +77,67 @@ describe('channel margin formatting', () => {
     assert.equal(channelHasMarginProblem(margin(0, 1, 0)), true)
     assert.equal(channelHasMarginProblem(margin(0, 0, 2)), false)
     assert.equal(channelHasMarginProblem(undefined), false)
+  })
+})
+
+describe('tag row margin summary', () => {
+  const channel = (
+    id: number,
+    s: Partial<ChannelMargin['summary']>
+  ): ChannelMargin => ({
+    channel_id: id,
+    rows: [],
+    summary: {
+      rows: 1,
+      cost_min: null,
+      cost_max: null,
+      unregistered_rows: 0,
+      sell_min: 0.85,
+      sell_max: 0.85,
+      worst_margin: null,
+      worst_margin_pct: null,
+      loss_rows: 0,
+      zero_rows: 0,
+      disabled_model_rows: 0,
+      status: '',
+      ...s,
+    },
+  })
+
+  test('a Kingdee tag: ranges across its suppliers, worst margin, counts by channel', () => {
+    const summary = aggregateTagMargin([
+      channel(586, {
+        cost_min: 0.88,
+        cost_max: 1,
+        worst_margin: -0.15,
+        worst_margin_pct: -0.176471,
+        loss_rows: 2,
+      }),
+      channel(604, {
+        cost_min: 0.7,
+        cost_max: 0.85,
+        worst_margin: 0,
+        worst_margin_pct: 0,
+        zero_rows: 1,
+      }),
+      channel(612, { unregistered_rows: 3, sell_min: 0.8, sell_max: 0.85 }),
+      undefined,
+    ])
+    assert.deepEqual(summary, {
+      channels: 3,
+      cost_min: 0.7,
+      cost_max: 1,
+      sell_min: 0.8,
+      sell_max: 0.85,
+      worst_margin: -0.15,
+      worst_margin_pct: -0.176471,
+      loss_channels: 1,
+      zero_channels: 1,
+      unregistered_channels: 1,
+    })
+  })
+
+  test('a tag whose channels have no margins yet has no summary', () => {
+    assert.equal(aggregateTagMargin([undefined]), null)
   })
 })

@@ -173,7 +173,7 @@ function ChannelCardComponent({
           </div>
         </div>
 
-        {!isTagRow && costCell && (
+        {costCell && (
           <div className='grid grid-cols-3 gap-x-3 gap-y-0.5'>
             <span className={labelClass}>{t('Supplier cost')}</span>
             <span className={labelClass}>{t('Sell price')}</span>

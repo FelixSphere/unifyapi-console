@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 
+import type { TagRow } from '../lib'
 import {
   formatFractionRange,
   formatListFraction,
@@ -27,7 +28,9 @@ import {
   formatZhe,
   MARGIN_TONE_CLASS,
   marginTone,
+  aggregateTagMargin,
   type ChannelMargin,
+  type TagMarginSummary,
   type ChannelMarginRow,
 } from '../lib/channel-margin'
 import type { Channel } from '../types'
@@ -147,12 +150,7 @@ function MarginBreakdownRow(props: { row: ChannelMarginRow }) {
 /**
  * Wraps a cell so hovering or clicking it shows the per model x group rows.
  */
-function MarginBreakdownTrigger(props: {
-  margin: ChannelMargin
-  children: ReactNode
-}) {
-  const { t } = useTranslation()
-  const summary = props.margin.summary
+function MarginPopover(props: { children: ReactNode; content: ReactNode }) {
   return (
     <Popover>
       <PopoverTrigger
@@ -173,29 +171,48 @@ function MarginBreakdownTrigger(props: {
         align='start'
         className='w-[34rem] max-w-[90vw]'
       >
-        <div className='flex flex-col gap-1'>
-          <p className='text-sm font-medium'>
-            {t('Supplier cost, sell price and margin per model and group')}
-          </p>
-          <p className='text-muted-foreground text-xs'>
-            {t(
-              'Fractions of the official list price. * is a negotiated price. Disabled models are left out of the summary.'
-            )}
-          </p>
-          {summary.loss_rows > 0 && (
-            <p className={cn('text-xs', MARGIN_TONE_CLASS.loss)}>
-              {t('{{count}} at a loss', { count: summary.loss_rows })}
-            </p>
-          )}
-          {summary.zero_rows > 0 && (
-            <p className={cn('text-xs', MARGIN_TONE_CLASS.zero)}>
-              {t('{{count}} at zero margin', { count: summary.zero_rows })}
-            </p>
-          )}
-        </div>
-        <MarginBreakdownTable margin={props.margin} />
+        {props.content}
       </PopoverContent>
     </Popover>
+  )
+}
+
+function MarginBreakdownTrigger(props: {
+  margin: ChannelMargin
+  children: ReactNode
+}) {
+  const { t } = useTranslation()
+  const summary = props.margin.summary
+  return (
+    <MarginPopover
+      content={
+        <>
+          <div className='flex flex-col gap-1'>
+            <p className='text-sm font-medium'>
+              {t('Supplier cost, sell price and margin per model and group')}
+            </p>
+            <p className='text-muted-foreground text-xs'>
+              {t(
+                'Fractions of the official list price. * is a negotiated price. Disabled models are left out of the summary.'
+              )}
+            </p>
+            {summary.loss_rows > 0 && (
+              <p className={cn('text-xs', MARGIN_TONE_CLASS.loss)}>
+                {t('{{count}} at a loss', { count: summary.loss_rows })}
+              </p>
+            )}
+            {summary.zero_rows > 0 && (
+              <p className={cn('text-xs', MARGIN_TONE_CLASS.zero)}>
+                {t('{{count}} at zero margin', { count: summary.zero_rows })}
+              </p>
+            )}
+          </div>
+          <MarginBreakdownTable margin={props.margin} />
+        </>
+      }
+    >
+      {props.children}
+    </MarginPopover>
   )
 }
 
@@ -296,5 +313,213 @@ export function ChannelMarginCell(props: { channel: Channel }) {
         </span>
       )}
     </MarginBreakdownTrigger>
+  )
+}
+
+// UNIFYAPI-FORK: Tag Mode. A tag row stands for all its channels; it shows
+// their ranges, the worst margin and how many channels are flagged, with the
+// per-channel figures behind it.
+
+function useTagMargins(channel: Channel): {
+  children: Channel[]
+  margins: Array<ChannelMargin | undefined>
+  summary: TagMarginSummary | null
+  isLoading: boolean
+} {
+  const context = useContext(ChannelMarginContext)
+  const children = (channel as TagRow).children ?? []
+  const margins = children.map((child) => context.margins?.[String(child.id)])
+  return {
+    children,
+    margins,
+    summary: aggregateTagMargin(margins),
+    isLoading: context.isLoading,
+  }
+}
+
+function formatSummaryMargin(
+  t: (key: string, options?: Record<string, unknown>) => string,
+  margin: number,
+  pct: number | null
+): string {
+  if (pct === null) return formatSignedFraction(margin)
+  return t('{{margin}} ({{percent}})', {
+    margin: formatSignedFraction(margin),
+    percent: formatMarginPercent(pct),
+  })
+}
+
+function TagMarginTable(props: {
+  channels: Channel[]
+  margins: Array<ChannelMargin | undefined>
+}) {
+  const { t } = useTranslation()
+  return (
+    <div className='max-h-80 overflow-auto'>
+      <table className='w-full text-xs'>
+        <thead className='text-muted-foreground'>
+          <tr className='text-left'>
+            <th className='py-1 pr-2 font-medium'>{t('Channel')}</th>
+            <th className='py-1 pr-2 text-right font-medium'>
+              {t('Supplier cost')}
+            </th>
+            <th className='py-1 pr-2 text-right font-medium'>
+              {t('Sell price')}
+            </th>
+            <th className='py-1 text-right font-medium'>{t('Margin')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {props.channels.map((channel, index) => {
+            const s = props.margins[index]?.summary
+            let cost: ReactNode = t('Not registered')
+            if (s && s.cost_min !== null && s.cost_max !== null) {
+              cost = formatFractionRange(s.cost_min, s.cost_max)
+            }
+            let sell: ReactNode = '—'
+            if (s && s.sell_min !== null && s.sell_max !== null) {
+              sell = formatFractionRange(s.sell_min, s.sell_max)
+            }
+            let margin: ReactNode = (
+              <span className='text-muted-foreground'>—</span>
+            )
+            if (s && s.worst_margin !== null) {
+              margin = (
+                <span className={MARGIN_TONE_CLASS[marginTone(s.worst_margin)]}>
+                  {formatSummaryMargin(t, s.worst_margin, s.worst_margin_pct)}
+                </span>
+              )
+            }
+            return (
+              <tr key={channel.id} className='border-border/60 border-t'>
+                <td className='py-1 pr-2'>
+                  <span className='text-muted-foreground mr-1'>
+                    #{channel.id}
+                  </span>
+                  {channel.name}
+                </td>
+                <td className='py-1 pr-2 text-right tabular-nums'>{cost}</td>
+                <td className='py-1 pr-2 text-right tabular-nums'>{sell}</td>
+                <td className='py-1 text-right tabular-nums'>{margin}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function TagMarginPopover(props: { channel: Channel; children: ReactNode }) {
+  const { t } = useTranslation()
+  const tag = useTagMargins(props.channel)
+  return (
+    <MarginPopover
+      content={
+        <>
+          <div className='flex flex-col gap-1'>
+            <p className='text-sm font-medium'>
+              {t('Supplier cost, sell price and worst margin per channel')}
+            </p>
+            <p className='text-muted-foreground text-xs'>
+              {t(
+                'Fractions of the official list price. Open a channel row for its models and groups.'
+              )}
+            </p>
+          </div>
+          <TagMarginTable channels={tag.children} margins={tag.margins} />
+        </>
+      }
+    >
+      {props.children}
+    </MarginPopover>
+  )
+}
+
+export function TagCostCell(props: { channel: Channel }) {
+  const { t } = useTranslation()
+  const { summary, isLoading } = useTagMargins(props.channel)
+  if (!summary) return <MarginPlaceholder isLoading={isLoading} />
+  let text: ReactNode = (
+    <span className='text-muted-foreground'>{t('Not registered')}</span>
+  )
+  if (summary.cost_min !== null && summary.cost_max !== null) {
+    text = formatFractionRange(summary.cost_min, summary.cost_max)
+  }
+  return (
+    <TagMarginPopover channel={props.channel}>
+      <span className='tabular-nums'>{text}</span>
+    </TagMarginPopover>
+  )
+}
+
+export function TagSellCell(props: { channel: Channel }) {
+  const { summary, isLoading } = useTagMargins(props.channel)
+  if (!summary || summary.sell_min === null || summary.sell_max === null) {
+    return <MarginPlaceholder isLoading={isLoading} />
+  }
+  return (
+    <TagMarginPopover channel={props.channel}>
+      <span className='tabular-nums'>
+        {formatFractionRange(summary.sell_min, summary.sell_max)}
+      </span>
+    </TagMarginPopover>
+  )
+}
+
+export function TagMarginCell(props: { channel: Channel }) {
+  const { t } = useTranslation()
+  const { summary, isLoading } = useTagMargins(props.channel)
+  if (!summary) return <MarginPlaceholder isLoading={isLoading} />
+  const counts: ReactNode[] = []
+  if (summary.loss_channels > 0) {
+    counts.push(
+      <span key='loss' className={MARGIN_TONE_CLASS.loss}>
+        {t('{{count}} at a loss', { count: summary.loss_channels })}
+      </span>
+    )
+  }
+  if (summary.zero_channels > 0) {
+    counts.push(
+      <span key='zero' className={MARGIN_TONE_CLASS.zero}>
+        {t('{{count}} zero', { count: summary.zero_channels })}
+      </span>
+    )
+  }
+  if (summary.unregistered_channels > 0) {
+    counts.push(
+      <span key='unregistered'>
+        {t('{{count}} not registered', {
+          count: summary.unregistered_channels,
+        })}
+      </span>
+    )
+  }
+  return (
+    <TagMarginPopover channel={props.channel}>
+      {summary.worst_margin === null ? (
+        <span className='text-muted-foreground'>{t('Not registered')}</span>
+      ) : (
+        <span
+          className={cn(
+            'tabular-nums',
+            MARGIN_TONE_CLASS[marginTone(summary.worst_margin)]
+          )}
+        >
+          {formatSummaryMargin(
+            t,
+            summary.worst_margin,
+            summary.worst_margin_pct
+          )}
+        </span>
+      )}
+      {counts.length > 0 && (
+        <span className='text-muted-foreground block text-xs'>
+          {counts.flatMap((node, index) =>
+            index === 0 ? [node] : [' · ', node]
+          )}
+        </span>
+      )}
+    </TagMarginPopover>
   )
 }

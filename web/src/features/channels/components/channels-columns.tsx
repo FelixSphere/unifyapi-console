@@ -89,6 +89,9 @@ import {
   ChannelCostCell,
   ChannelMarginCell,
   ChannelSellCell,
+  TagCostCell,
+  TagMarginCell,
+  TagSellCell,
 } from './channel-margin-cells'
 import { ChannelRowActionsLayoutContext } from './channel-row-actions-context'
 import { useChannels } from './channels-provider'
@@ -900,7 +903,9 @@ export function useChannelsColumns(
               id: 'margin_cost',
               header: t('Supplier cost'),
               cell: ({ row }) =>
-                isTagAggregateRow(row.original) ? null : (
+                isTagAggregateRow(row.original) ? (
+                  <TagCostCell channel={row.original} />
+                ) : (
                   <ChannelCostCell channel={row.original} />
                 ),
               enableSorting: false,
@@ -910,7 +915,9 @@ export function useChannelsColumns(
               id: 'margin_sell',
               header: t('Sell price'),
               cell: ({ row }) =>
-                isTagAggregateRow(row.original) ? null : (
+                isTagAggregateRow(row.original) ? (
+                  <TagSellCell channel={row.original} />
+                ) : (
                   <ChannelSellCell channel={row.original} />
                 ),
               enableSorting: false,
@@ -920,7 +927,9 @@ export function useChannelsColumns(
               id: 'margin',
               header: t('Margin'),
               cell: ({ row }) =>
-                isTagAggregateRow(row.original) ? null : (
+                isTagAggregateRow(row.original) ? (
+                  <TagMarginCell channel={row.original} />
+                ) : (
                   <ChannelMarginCell channel={row.original} />
                 ),
               enableSorting: false,

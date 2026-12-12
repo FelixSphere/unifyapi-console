@@ -5606,6 +5606,9 @@
     "Gemini native": "Gemini natif",
     "AWS Bedrock": "AWS Bedrock",
     "Vertex": "Vertex",
-    "Azure OpenAI": "Azure OpenAI"
+    "Azure OpenAI": "Azure OpenAI",
+    "Supplier cost, sell price and worst margin per channel": "Coût fournisseur, prix de vente et pire marge par canal",
+    "Fractions of the official list price. Open a channel row for its models and groups.": "Fractions du prix catalogue officiel. Ouvrez la ligne d'un canal pour ses modèles et groupes.",
+    "{{count}} zero": "{{count}} sans marge"
   }
 }

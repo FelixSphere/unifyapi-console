@@ -5680,6 +5680,9 @@
     "Gemini native": "Gemini 原生",
     "AWS Bedrock": "AWS Bedrock",
     "Vertex": "Vertex",
-    "Azure OpenAI": "Azure OpenAI"
+    "Azure OpenAI": "Azure OpenAI",
+    "Supplier cost, sell price and worst margin per channel": "按渠道的进货价、售价与最差毛利",
+    "Fractions of the official list price. Open a channel row for its models and groups.": "均为官方原价的倍数。展开渠道行可查看各模型与分组。",
+    "{{count}} zero": "{{count}} 零利润"
   }
 }

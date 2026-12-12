@@ -5606,6 +5606,9 @@
     "Gemini native": "Gemini gốc",
     "AWS Bedrock": "AWS Bedrock",
     "Vertex": "Vertex",
-    "Azure OpenAI": "Azure OpenAI"
+    "Azure OpenAI": "Azure OpenAI",
+    "Supplier cost, sell price and worst margin per channel": "Giá nhập, giá bán và biên lợi nhuận thấp nhất theo kênh",
+    "Fractions of the official list price. Open a channel row for its models and groups.": "Tỷ lệ so với giá niêm yết chính thức. Mở hàng của kênh để xem mô hình và nhóm.",
+    "{{count}} zero": "{{count}} không lãi"
   }
 }

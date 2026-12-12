@@ -109,3 +109,63 @@ export function channelHasMarginProblem(
   if (!margin) return false
   return margin.summary.loss_rows > 0 || margin.summary.zero_rows > 0
 }
+
+/**
+ * A tag row in Tag Mode stands for several channels (all of one customer's
+ * suppliers, for example). It shows their ranges, the worst margin among
+ * them, and how many channels have a loss, a zero margin, or a model with no
+ * registered cost.
+ */
+export type TagMarginSummary = {
+  channels: number
+  cost_min: number | null
+  cost_max: number | null
+  sell_min: number | null
+  sell_max: number | null
+  worst_margin: number | null
+  worst_margin_pct: number | null
+  loss_channels: number
+  zero_channels: number
+  unregistered_channels: number
+}
+
+export function aggregateTagMargin(
+  margins: Array<ChannelMargin | undefined>
+): TagMarginSummary | null {
+  const out: TagMarginSummary = {
+    channels: 0,
+    cost_min: null,
+    cost_max: null,
+    sell_min: null,
+    sell_max: null,
+    worst_margin: null,
+    worst_margin_pct: null,
+    loss_channels: 0,
+    zero_channels: 0,
+    unregistered_channels: 0,
+  }
+  const lower = (a: number | null, b: number | null) =>
+    b === null || (a !== null && a <= b) ? a : b
+  const higher = (a: number | null, b: number | null) =>
+    b === null || (a !== null && a >= b) ? a : b
+  for (const margin of margins) {
+    if (!margin || margin.summary.rows === 0) continue
+    const s = margin.summary
+    out.channels++
+    out.cost_min = lower(s.cost_min, out.cost_min)
+    out.cost_max = higher(s.cost_max, out.cost_max)
+    out.sell_min = lower(s.sell_min, out.sell_min)
+    out.sell_max = higher(s.sell_max, out.sell_max)
+    if (
+      s.worst_margin !== null &&
+      (out.worst_margin === null || s.worst_margin < out.worst_margin)
+    ) {
+      out.worst_margin = s.worst_margin
+      out.worst_margin_pct = s.worst_margin_pct
+    }
+    if (s.loss_rows > 0) out.loss_channels++
+    if (s.zero_rows > 0) out.zero_channels++
+    if (s.unregistered_rows > 0) out.unregistered_channels++
+  }
+  return out.channels > 0 ? out : null
+}
