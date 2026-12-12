@@ -298,7 +298,13 @@ export interface GetChannelsParams {
   tag_mode?: boolean
   sort_by?: ChannelSortBy
   sort_order?: ChannelSortOrder
+  // UNIFYAPI-FORK: 'problem' lists only channels with a loss or zero margin,
+  // 'first_tier' only those whose first-priority route loses money, makes
+  // nothing or has no registered cost (root only; ignored for anyone else).
+  margin?: ChannelMarginFilter
 }
+
+export type ChannelMarginFilter = 'problem' | 'first_tier'
 
 export interface SearchChannelsParams {
   keyword?: string

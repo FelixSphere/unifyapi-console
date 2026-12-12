@@ -95,7 +95,8 @@ func buildChannelListQuery(group string, statusFilter int, typeFilter int) *gorm
 func GetChannelOps(c *gin.Context) {
 	data := gin.H{"retry_times": common.RetryTimes}
 	if c.GetInt("role") == common.RoleRootUser {
-		if accountsURL := sub2apiAccountsURL(); accountsURL != "" {
+		// UNIFYAPI-FORK: only while an enabled channel uses Sub2API.
+		if accountsURL := sub2apiAccountsURL(); accountsURL != "" && sub2apiInUse(accountsURL) {
 			data["sub2api_accounts_url"] = accountsURL
 		}
 	}
@@ -121,16 +122,39 @@ func GetAllChannels(c *gin.Context) {
 		}
 	}
 
+	// UNIFYAPI-FORK: root's margin filters, "problem" (any loss or zero
+	// margin) and "first_tier" (problems on the route that carries the
+	// traffic), in unifyapi_channel_margin.go. Ignored for anyone else: they
+	// would reveal which channels cost at least what they sell for.
+	var marginIds []int
+	marginFilter := c.Query("margin")
+	if (marginFilter == channelMarginFilterProblem || marginFilter == channelMarginFilterFirstTier) &&
+		c.GetInt("role") == common.RoleRootUser {
+		ids, err := channelMarginProblemIds(marginFilter)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		marginIds = ids
+	}
+	listQuery := func(typeFilter int) *gorm.DB {
+		query := buildChannelListQuery(groupFilter, statusFilter, typeFilter)
+		if marginIds != nil {
+			query = query.Where("id IN ?", marginIds)
+		}
+		return query
+	}
+
 	var total int64
 
 	if enableTagMode {
-		tags, err := model.GetPaginatedChannelTags(buildChannelListQuery(groupFilter, statusFilter, typeFilter), pageInfo.GetStartIdx(), pageInfo.GetPageSize())
+		tags, err := model.GetPaginatedChannelTags(listQuery(typeFilter), pageInfo.GetStartIdx(), pageInfo.GetPageSize())
 		if err != nil {
 			common.SysError("failed to get paginated tags: " + err.Error())
 			c.JSON(http.StatusOK, gin.H{"success": false, "message": "获取标签失败，请稍后重试"})
 			return
 		}
-		total, err = model.CountChannelTags(buildChannelListQuery(groupFilter, statusFilter, typeFilter))
+		total, err = model.CountChannelTags(listQuery(typeFilter))
 		if err != nil {
 			common.SysError("failed to count tags: " + err.Error())
 			c.JSON(http.StatusOK, gin.H{"success": false, "message": "获取标签数量失败，请稍后重试"})
@@ -141,7 +165,7 @@ func GetAllChannels(c *gin.Context) {
 				continue
 			}
 			var tagChannels []*model.Channel
-			err := sortOptions.Apply(buildChannelListQuery(groupFilter, statusFilter, typeFilter).Where("tag = ?", *tag)).
+			err := sortOptions.Apply(listQuery(typeFilter).Where("tag = ?", *tag)).
 				Omit("key").
 				Find(&tagChannels).Error
 			if err != nil {
@@ -152,13 +176,13 @@ func GetAllChannels(c *gin.Context) {
 			channelData = append(channelData, tagChannels...)
 		}
 	} else {
-		if err := buildChannelListQuery(groupFilter, statusFilter, typeFilter).Count(&total).Error; err != nil {
+		if err := listQuery(typeFilter).Count(&total).Error; err != nil {
 			common.SysError("failed to count channels: " + err.Error())
 			c.JSON(http.StatusOK, gin.H{"success": false, "message": "获取渠道数量失败，请稍后重试"})
 			return
 		}
 
-		err := sortOptions.Apply(buildChannelListQuery(groupFilter, statusFilter, typeFilter)).
+		err := sortOptions.Apply(listQuery(typeFilter)).
 			Limit(pageInfo.GetPageSize()).
 			Offset(pageInfo.GetStartIdx()).
 			Omit("key").
@@ -178,7 +202,7 @@ func GetAllChannels(c *gin.Context) {
 	// UNIFYAPI-FORK: models disabled alone, for the badge on the list.
 	fillAutoDisabledModels(channelData)
 
-	countQuery := buildChannelListQuery(groupFilter, statusFilter, -1)
+	countQuery := listQuery(-1)
 	var results []struct {
 		Type  int64
 		Count int64

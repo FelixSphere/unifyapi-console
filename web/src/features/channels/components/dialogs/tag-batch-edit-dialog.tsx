@@ -41,6 +41,7 @@ import { channelsQueryKeys } from '../../lib'
 import type { TagOperationParams } from '../../types'
 import { useChannels } from '../channels-provider'
 import { ModelMappingEditor } from '../model-mapping-editor'
+import { TagOverwriteConfirm } from './tag-overwrite-confirm'
 
 type TagBatchEditDialogProps = {
   open: boolean
@@ -62,6 +63,13 @@ export function TagBatchEditDialog({
   const [models, setModels] = useState('')
   const [modelMapping, setModelMapping] = useState('')
   const [groups, setGroups] = useState<string[]>([])
+  // UNIFYAPI-FORK: the models field is prefilled with one channel's models;
+  // sending it unchanged would overwrite every channel's models with them.
+  const [initialModels, setInitialModels] = useState('')
+  const [pendingParams, setPendingParams] = useState<Record<
+    string,
+    string | undefined
+  > | null>(null)
 
   // Fetch available groups
   const { data: groupsData, isLoading: isLoadingGroups } = useQuery({
@@ -95,6 +103,7 @@ export function TagBatchEditDialog({
       const tagModelsResponse = await getTagModels(currentTag)
       if (tagModelsResponse.success && tagModelsResponse.data) {
         setModels(tagModelsResponse.data)
+        setInitialModels(tagModelsResponse.data)
       }
 
       // Fetch all available models (for future use if needed)
@@ -127,40 +136,45 @@ export function TagBatchEditDialog({
       }
     }
 
+    const params: Record<string, string | undefined> = {
+      tag: currentTag,
+    }
+    if (newTag !== currentTag) {
+      params.new_tag = newTag || undefined
+    }
+    if (models.trim() && models.trim() !== initialModels.trim()) {
+      params.models = models
+    }
+    if (modelMapping.trim()) {
+      params.model_mapping = modelMapping
+    }
+    if (groups.length > 0) {
+      params.groups = groups.join(',')
+    }
+    if (Object.keys(params).length === 1) {
+      toast.warning(t('No changes made'))
+      return
+    }
+
+    // UNIFYAPI-FORK: models and groups are written to every channel of the
+    // tag; confirm with the count first.
+    if (params.models !== undefined || params.groups !== undefined) {
+      setPendingParams(params)
+      return
+    }
+    await submitParams(params)
+  }
+
+  const submitParams = async (params: Record<string, string | undefined>) => {
     setIsSaving(true)
     try {
-      const params: Record<string, string | undefined> = {
-        tag: currentTag,
-      }
-
-      if (newTag !== currentTag) {
-        params.new_tag = newTag || undefined
-      }
-
-      if (models.trim()) {
-        params.models = models
-      }
-
-      if (modelMapping.trim()) {
-        params.model_mapping = modelMapping
-      }
-
-      if (groups.length > 0) {
-        params.groups = groups.join(',')
-      }
-
-      // Check if there are any changes
-      if (Object.keys(params).length === 1) {
-        toast.warning(t('No changes made'))
-        return
-      }
-
       const response = await editTagChannels(
         params as unknown as TagOperationParams
       )
       if (response.success) {
         toast.success(t('Tag updated successfully'))
         queryClient.invalidateQueries({ queryKey: channelsQueryKeys.lists() })
+        setPendingParams(null)
         handleClose()
       } else {
         toast.error(response.message || t('Failed to update tag'))
@@ -297,6 +311,22 @@ export function TagBatchEditDialog({
           </div>
         </>
       )}
+      {/* UNIFYAPI-FORK */}
+      <TagOverwriteConfirm
+        open={pendingParams !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingParams(null)
+        }}
+        tag={currentTag}
+        fields={[
+          ...(pendingParams?.models !== undefined ? [t('Models')] : []),
+          ...(pendingParams?.groups !== undefined ? [t('Groups')] : []),
+        ]}
+        isLoading={isSaving}
+        onConfirm={() => {
+          if (pendingParams) void submitParams(pendingParams)
+        }}
+      />
     </Dialog>
   )
 }

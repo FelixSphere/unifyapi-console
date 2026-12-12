@@ -53,7 +53,8 @@ import {
   getCurrencyLabel,
 } from '@/lib/currency'
 import { formatTimestampToDate } from '@/lib/format'
-import { truncateText } from '@/lib/utils'
+import { ROLE } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { getCodexUsage } from '../api'
 import { CHANNEL_STATUS_CONFIG, MODEL_FETCHABLE_TYPES } from '../constants'
@@ -65,6 +66,8 @@ import {
   getChannelDisplayIcon,
   MIXED_MODEL_VENDOR,
   getChannelTypeLabel,
+  getChannelInterfaceLabel,
+  getChannelModelVendorLabel,
   getResponseTimeConfig,
   isMultiKeyChannel,
   parseModelsList,
@@ -82,6 +85,14 @@ import {
 import { parseUpstreamUpdateMeta } from '../lib/upstream-update-utils'
 import type { Channel } from '../types'
 import { AutoDisabledModelsBadge } from './auto-disabled-models'
+import {
+  ChannelCostCell,
+  ChannelMarginCell,
+  ChannelSellCell,
+  TagCostCell,
+  TagMarginCell,
+  TagSellCell,
+} from './channel-margin-cells'
 import { ChannelRowActionsLayoutContext } from './channel-row-actions-context'
 import { useChannels } from './channels-provider'
 import { DataTableRowActions } from './data-table-row-actions'
@@ -192,42 +203,29 @@ function PriorityCell({ channel }: { channel: Channel }) {
   )
 }
 
+// UNIFYAPI-FORK: read-only. A tag holds all of one customer's suppliers,
+// ordered by priority (Flatkey first, others by cost, OpenRouter last); one
+// tag-wide value would erase that order. Priority is set per channel.
 function TagPriorityCell({ channel }: { channel: TagRow }) {
   const { t } = useTranslation()
-  const queryClient = useQueryClient()
-  const priority = channel.priority
-  const [confirmOpen, setConfirmOpen] = useState(false)
-  const [pendingValue, setPendingValue] = useState<number | null>(null)
-  const tag = channel.tag || ''
-  const channelCount = channel.children?.length || 0
-
+  const mixed = channel.priority === null || channel.priority === undefined
   return (
-    <>
-      <NumericSpinnerInput
-        value={priority ?? 0}
-        onChange={(value) => {
-          setPendingValue(value)
-          setConfirmOpen(true)
-        }}
-        min={-999}
-      />
-      <ConfirmDialog
-        open={confirmOpen}
-        onOpenChange={setConfirmOpen}
-        title={t('Confirm Batch Update')}
-        desc={t(
-          'This will update the priority to {{value}} for all {{count}} channel(s) with tag "{{tag}}". Continue?',
-          { value: pendingValue, count: channelCount, tag }
-        )}
-        confirmText={t('Update')}
-        handleConfirm={() => {
-          if (pendingValue !== null) {
-            handleUpdateTagField(tag, 'priority', pendingValue, queryClient)
+    <TooltipProvider delay={200}>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <span className='text-muted-foreground inline-flex h-7 items-center px-2 text-sm tabular-nums' />
           }
-          setConfirmOpen(false)
-        }}
-      />
-    </>
+        >
+          {mixed ? t('mixed') : channel.priority}
+        </TooltipTrigger>
+        <TooltipContent side='top' className='max-w-xs'>
+          {t(
+            'Set priority on each channel. One value for the whole tag would erase the supplier order.'
+          )}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   )
 }
 
@@ -557,6 +555,11 @@ export function useChannelsColumns(
   const { sensitiveVisible } = useChannels()
   const pricingGroups = usePricingGroups()
   const enableSelection = options.enableSelection ?? true
+  // UNIFYAPI-FORK: upstream cost is internal; only root sees the margin
+  // columns (the endpoint behind them is RootAuth as well).
+  const isRoot = useAuthStore(
+    (state) => state.auth.user?.role === ROLE.SUPER_ADMIN
+  )
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   // The column definitions only depend on the translation function, the active
   // locale, and sensitive-data visibility. Memoizing keeps the array (and every
@@ -702,15 +705,18 @@ export function useChannelsColumns(
                   )}
                   <UpstreamUpdateTags channel={channel} />
                 </div>
+                {/* UNIFYAPI-FORK: the remark is an operator's note; one
+                  faint, truncated line so it never competes with the name.
+                  The full text is on hover. */}
                 {channel.remark && (
                   <TooltipProvider delay={200}>
                     <Tooltip>
                       <TooltipTrigger
                         render={
-                          <span className='text-muted-foreground text-xs' />
+                          <span className='text-muted-foreground/70 block max-w-[16rem] truncate text-[11px] leading-tight' />
                         }
                       >
-                        {truncateText(channel.remark, 40)}
+                        {channel.remark}
                       </TooltipTrigger>
                       <TooltipContent side='bottom' className='max-w-xs'>
                         {channel.remark}
@@ -729,7 +735,8 @@ export function useChannelsColumns(
       // Type column
       {
         accessorKey: 'type',
-        header: t('Type'),
+        // UNIFYAPI-FORK: the models' vendor, with the API protocol under it.
+        header: t('Vendor / Interface'),
         cell: ({ row }) => {
           const isTagRow = isTagAggregateRow(row.original)
 
@@ -749,6 +756,8 @@ export function useChannelsColumns(
           const typeNameKey = getChannelTypeLabel(type)
           const typeName = t(typeNameKey)
           const channel = row.original as Channel
+          const vendorKey = getChannelModelVendorLabel(channel.model_vendor)
+          const interfaceName = t(getChannelInterfaceLabel(type))
           // UNIFYAPI-FORK: the models' vendor, not the API type, when known.
           const iconName = getChannelDisplayIcon(channel)
           const mixedVendors = channel.model_vendor === MIXED_MODEL_VENDOR
@@ -793,15 +802,22 @@ export function useChannelsColumns(
                       <div className='max-w-full min-w-0 overflow-hidden' />
                     }
                   >
-                    <ProviderBadge
-                      iconKey={`${iconName}.Color`}
-                      iconSize={18}
-                      label={typeName}
-                      colorText={false}
-                      copyable={false}
-                      showDot={false}
-                      className='max-w-full min-w-0 overflow-hidden'
-                    />
+                    <div className='flex max-w-full min-w-0 flex-col'>
+                      <ProviderBadge
+                        iconKey={`${iconName}.Color`}
+                        iconSize={18}
+                        label={vendorKey ? t(vendorKey) : interfaceName}
+                        colorText={false}
+                        copyable={false}
+                        showDot={false}
+                        className='max-w-full min-w-0 overflow-hidden'
+                      />
+                      {vendorKey && (
+                        <span className='text-muted-foreground truncate pl-[26px] text-[11px] leading-tight'>
+                          {interfaceName}
+                        </span>
+                      )}
+                    </div>
                   </TooltipTrigger>
                   <TooltipContent side='top'>
                     {mixedVendors
@@ -866,6 +882,51 @@ export function useChannelsColumns(
         size: 220,
         enableSorting: false,
       },
+
+      // UNIFYAPI-FORK: cost, sell price and margin, root only.
+      ...(isRoot
+        ? ([
+            {
+              id: 'margin_cost',
+              header: t('Supplier cost'),
+              cell: ({ row }) =>
+                isTagAggregateRow(row.original) ? (
+                  <TagCostCell channel={row.original} />
+                ) : (
+                  <ChannelCostCell channel={row.original} />
+                ),
+              enableSorting: false,
+              size: 140,
+              minSize: 120,
+            },
+            {
+              id: 'margin_sell',
+              header: t('Sell price'),
+              cell: ({ row }) =>
+                isTagAggregateRow(row.original) ? (
+                  <TagSellCell channel={row.original} />
+                ) : (
+                  <ChannelSellCell channel={row.original} />
+                ),
+              enableSorting: false,
+              size: 140,
+              minSize: 120,
+            },
+            {
+              id: 'margin',
+              header: t('Margin'),
+              cell: ({ row }) =>
+                isTagAggregateRow(row.original) ? (
+                  <TagMarginCell channel={row.original} />
+                ) : (
+                  <ChannelMarginCell channel={row.original} />
+                ),
+              enableSorting: false,
+              size: 140,
+              minSize: 120,
+            },
+          ] satisfies ColumnDef<Channel>[])
+        : []),
 
       // Status column
       {
@@ -1228,6 +1289,6 @@ export function useChannelsColumns(
         meta: { pinned: 'right' as const },
       },
     ],
-    [enableSelection, t, locale, sensitiveVisible, pricingGroups]
+    [enableSelection, t, locale, sensitiveVisible, pricingGroups, isRoot]
   )
 }
