@@ -251,6 +251,10 @@ func SetApiRouter(router *gin.Engine) {
 		}
 		// UNIFYAPI-FORK: the contract SLA. See router/unifyapi_sla_contract.go.
 		registerSLAContractRoutes(apiRouter)
+		// UNIFYAPI-FORK: purchase price, selling price and margin per
+		// channel. RootAuth: upstream cost is internal. See
+		// controller/unifyapi_channel_margin.go.
+		apiRouter.GET("/channel/margins", middleware.RootAuth(), controller.GetChannelMargins)
 		// UNIFYAPI-FORK: the shadow balance ledger's status, mismatches and
 		// rows. RootAuth: every customer's balance. See
 		// controller/unifyapi_balance_ledger.go.

@@ -79,6 +79,26 @@ func GetChannelModelCostRatio(channelID int, model string) float64 {
 
 const geminiNoThinkingSuffix = "-nothinking"
 
+// UNIFYAPI-FORK: the margin view and its daily check must tell "the operator
+// registered 1.0" from "nothing is registered", which GetChannelModelCostRatio
+// folds into the same 1. LookupChannelModelCost resolves the same keys in the
+// same order and says which one answered: "model", "channel", or "" with ok
+// false when neither is registered.
+func LookupChannelModelCost(channelID int, model string) (ratio float64, source string, ok bool) {
+	for _, name := range []string{model, strings.TrimSuffix(model, geminiNoThinkingSuffix)} {
+		if name == "" {
+			continue
+		}
+		if ratio, ok := channelCostRatioMap.Get(ChannelModelCostRatioKey(channelID, name)); ok && ratio > 0 {
+			return ratio, "model", true
+		}
+	}
+	if ratio, ok := channelCostRatioMap.Get(strconv.Itoa(channelID)); ok && ratio > 0 {
+		return ratio, "channel", true
+	}
+	return 0, "", false
+}
+
 // GetChannelModelCostRatios returns the per-model entries of one channel,
 // keyed by model, or nil when it has none.
 func GetChannelModelCostRatios(channelID int) map[string]float64 {

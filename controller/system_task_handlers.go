@@ -32,6 +32,8 @@ func RegisterScheduledSystemTasks() {
 	service.RegisterSystemTaskHandler(logRetentionHandler{})
 	// UNIFYAPI-FORK: daily contract SLA check, see unifyapi_sla_contract.go
 	service.RegisterSystemTaskHandler(slaContractMonitorHandler{})
+	// UNIFYAPI-FORK: daily channel margin check, see unifyapi_channel_margin.go
+	service.RegisterSystemTaskHandler(channelMarginMonitorHandler{})
 	// UNIFYAPI-FORK: shadow balance ledger opening and daily check, see unifyapi_balance_ledger.go
 	service.RegisterSystemTaskHandler(balanceLedgerHandler{})
 }

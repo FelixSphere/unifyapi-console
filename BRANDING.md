@@ -951,6 +951,87 @@ per model), `relaykit/dto/channel_settings.go`,
 `components/channels-columns.tsx` and all seven locale files (one string).
 No schema change.
 
+### Channel cost, sell price and margin (unreleased)
+
+Operator request 2026-12-12: on the admin channel list, per channel (one per
+customer x supplier x model vendor), what we pay the supplier, what the
+customer pays and the margin, all as fractions of the official list price,
+so a channel or model that loses money or makes nothing stands out. Read
+only: billing and routing are untouched.
+
+- **Cost** is `ChannelCostRatio`, resolved by
+  `ratio_setting.LookupChannelModelCost`, the same keys and order as
+  `GetChannelModelCostRatio` (`TestChannelCostLookupAgreesWithReconcile`),
+  except that nothing registered is reported as "Not registered", never as
+  the 1.0 reconcile assumes.
+- **Sell** per group the abilities rows route for is
+  `service.CustomerListFraction`: `GroupModelDiscount[group][model]` when
+  set (it replaces everything), else `CustomerGroupRatio` (GroupGroupRatio,
+  then GroupRatio; the vendor-key badge's helper) times the global
+  `ModelDiscount`. `TestChannelMarginSellEqualsWhatBillingCharges` pins it
+  to `ModelPriceHelper`. The customer is taken to be a login in the routing
+  group itself. Rows of a group no longer in Group Pricing are left out.
+- **Margin** is sell - cost in exact decimals (`shopspring/decimal`,
+  already a dependency), rounded to 6 places only when served; `margin_pct`
+  is margin / sell. A row is a loss below 0 and zero margin below 0.005.
+  Models disabled on their own (#339) are listed but left out of the
+  summary.
+- **API**, RootAuth (cost is internal; the channel list stays AdminAuth and
+  does not carry it): `GET /api/channel/margins?ids=1,2,...` (at most 1000)
+  returns per channel a summary (cost and sell ranges, worst margin, loss,
+  zero, unregistered and disabled row counts, status) and the per model x
+  group rows. Each row says whether it is first tier (the highest enabled
+  priority of its group x model, judged against every channel, so the route
+  that carries the traffic); the summary counts first-tier rows at a loss, at
+  zero or with no registered cost. `GET /api/channel/?margin=problem` lists
+  only channels with a loss or zero row, `?margin=first_tier` only those with
+  a first-tier problem; root only, anyone else's request ignores both.
+- **Page**: root-only "Supplier cost", "Sell price" and "Margin" columns in
+  list and card mode, the breakdown on hover or click (each row marked
+  Primary or Fallback), and two filters: "Primary route losses only" and
+  "All losses, fallbacks included". Same PR, same page: the type column is now "Vendor /
+  Interface" (the models' vendor, the API protocol under it, so a Kimi
+  channel on the OpenAI protocol no longer reads "OpenAI"); the remark is one
+  faint truncated line with the full text on hover; the "Sub2API Accounts"
+  button shows only while an enabled channel is of the Sub2API type or has
+  its base URL on the Sub2API host.
+- **Tag Mode** (same PR, after review on production data): a tag row shows
+  the cost and sell ranges across its channels, the worst margin and how
+  many channels have a loss, a zero margin or an unregistered cost. Its
+  priority is read-only ("mixed" when the channels differ): a tag is all of
+  one customer's suppliers, and one tag-wide priority erased their order.
+  Edit Tag and Batch Edit send models only when they were changed (the field
+  is prefilled with one channel's models, and every save used to write them
+  to the whole tag), and a save that writes models or groups asks first,
+  naming the number of channels from `GET /api/channel/tag/count`
+  (ChannelRead).
+- **Daily check**: system task `channel_margin_monitor` (option
+  `ChannelMarginMonitorEnabled`, default on, read from the options row; it
+  has no settings screen). For every group x model it takes the routes that
+  can carry it (abilities row enabled, model not disabled on its own) and
+  checks the highest priority tier: cost >= sell or no registered cost is a
+  warning. Lower tiers only carry traffic after the first fails and are
+  expected to cost more, so their findings are listed as `info` and not
+  counted. Findings have the reconcile alerts' shape and go where they go:
+  `logger.LogWarn` ("channel margin warning [...]") and the task row's
+  result.
+
+New files: `service/unifyapi_channel_margin.go`,
+`model/unifyapi_channel_margin.go`, `controller/unifyapi_channel_margin.go`,
+`controller/unifyapi_channel_tag_count.go`,
+`web/src/features/channels/components/dialogs/tag-overwrite-confirm.tsx`,
+and in `web/` `features/channels/lib/channel-margin.ts`,
+`components/channel-margin-cells.tsx`, `components/channel-margin-context.ts`.
+Touch points in upstream files, all marked `UNIFYAPI-FORK`:
+`controller/channel.go` (`margin` filter, Sub2API condition),
+`controller/sub2api.go`, `controller/system_task_handlers.go`,
+`model/system_task.go`, `router/api-router.go`, `router/channel-router.go`,
+`setting/ratio_setting/unifyapi_channel_cost.go`, and in `web/`
+`features/channels/api.ts`, `types.ts`, `lib/channel-utils.ts`,
+`components/channels-columns.tsx`, `channels-table.tsx`, `channel-card.tsx`,
+`dialogs/edit-tag-dialog.tsx`, `dialogs/tag-batch-edit-dialog.tsx` and all
+seven locale files. No schema change.
+
 ### Wallet moves and the cached wallet (unreleased)
 
 The Redis user hash carries `tenant_id`, and `ResolveBillingEntity` read it.

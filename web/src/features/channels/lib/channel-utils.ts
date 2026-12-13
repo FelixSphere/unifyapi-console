@@ -150,6 +150,48 @@ export function getChannelModelVendorIcon(
   return MODEL_VENDOR_TO_ICON[modelVendor] ?? null
 }
 
+// UNIFYAPI-FORK: what a channel sells and how it talks to its upstream, as
+// two separate facts (operator request 2026-12-12). A Kimi or GLM channel on
+// the OpenAI protocol read as "OpenAI" when only the API type was shown.
+// Values are i18n keys.
+const MODEL_VENDOR_LABEL: Record<string, string> = {
+  anthropic: 'Anthropic',
+  'anthropic-cvp': 'Anthropic',
+  openai: 'OpenAI',
+  google: 'Google',
+  zai: 'Zhipu GLM',
+  moonshotai: 'Kimi',
+  deepseek: 'DeepSeek',
+  alibaba: 'Qwen',
+  minimax: 'MiniMax',
+  xai: 'xAI',
+  bytedance: 'Doubao',
+  typesafe: 'TypeSafe',
+  [MIXED_MODEL_VENDOR]: 'Multiple vendors',
+}
+
+/** The models' vendor as an i18n key, or null when the server knows none. */
+export function getChannelModelVendorLabel(
+  modelVendor: string | null | undefined
+): string | null {
+  if (!modelVendor) return null
+  return MODEL_VENDOR_LABEL[modelVendor] ?? null
+}
+
+const CHANNEL_INTERFACE_LABEL: Record<number, string> = {
+  1: 'OpenAI-compatible',
+  3: 'Azure OpenAI',
+  14: 'Anthropic native',
+  24: 'Gemini native',
+  33: 'AWS Bedrock',
+  41: 'Vertex',
+}
+
+/** The API protocol a channel type speaks, as an i18n key. */
+export function getChannelInterfaceLabel(type: number): string {
+  return CHANNEL_INTERFACE_LABEL[type] ?? getChannelTypeLabel(type)
+}
+
 /**
  * The icon a channel row shows: its models' vendor when they share one,
  * otherwise its API type's.
