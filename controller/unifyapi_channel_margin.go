@@ -183,7 +183,8 @@ func RunChannelMarginMonitor(ctx context.Context) (*channelMarginMonitorResult, 
 // channelMarginProblemIds is, for "problem", every channel with at least one
 // routable row that loses money or makes nothing; for "first_tier", every
 // channel with a first-tier row that loses money, makes nothing or has no
-// registered cost (what the daily check warns about). Never nil, so an empty
+// registered cost (zero includes margins under half a point, which the daily
+// check does not warn about). Never nil, so an empty
 // answer filters the list down to nothing rather than not at all.
 func channelMarginProblemIds(filter string) ([]int, error) {
 	routes, disabled, err := channelMarginRoutes()

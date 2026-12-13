@@ -104,7 +104,8 @@ type ChannelMarginSummary struct {
 	DisabledRows     int      `json:"disabled_model_rows"`
 	Status           string   `json:"status"`
 	// FirstTierProblemRows: first-tier rows at a loss, at zero margin or
-	// with no registered cost, the ones the daily check warns about.
+	// with no registered cost. "Zero" includes margins under half a point,
+	// which the daily check does not warn about (it flags margin <= 0).
 	FirstTierProblemRows int `json:"first_tier_problem_rows"`
 }
 
