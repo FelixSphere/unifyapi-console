@@ -101,10 +101,16 @@ func taskAdjustFunding(task *model.Task, delta int) error {
 		}
 		return model.AdjustSettledCreditPoolReservation(task.PrivateData.CreditReservationId, int64(delta))
 	}
-	if delta > 0 {
-		return model.DecreaseUserQuota(task.UserId, delta, false)
+	// UNIFYAPI-FORK: ledger reason; a full give-back is the refund of a
+	// failed task, anything else a settlement against the reservation.
+	meta := model.LedgerFor(model.LedgerReasonTaskSettle, "task", task.TaskID)
+	if delta < 0 && -delta == task.Quota {
+		meta.Reason = model.LedgerReasonTaskRefund
 	}
-	return model.IncreaseUserQuota(task.UserId, -delta, false)
+	if delta > 0 {
+		return model.DecreaseUserQuotaFor(meta, task.UserId, delta, false)
+	}
+	return model.IncreaseUserQuotaFor(meta, task.UserId, -delta, false)
 }
 
 // taskAdjustTokenQuota 调整任务的令牌额度，delta > 0 表示扣费，delta < 0 表示退还。

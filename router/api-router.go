@@ -119,6 +119,8 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.DELETE("/sessions/:sid", middleware.DisableCache(), controller.DeleteLoginSession)
 				selfRoute.POST("/sessions/revoke-others", middleware.DisableCache(), controller.RevokeOtherLoginSessions)
 				selfRoute.GET("/self/groups", controller.GetUserGroups)
+				// UNIFYAPI-FORK: the vendor picker for vendor-scoped API keys.
+				selfRoute.GET("/self/vendors", controller.GetSelfTokenVendors)
 				selfRoute.GET("/self", controller.GetSelf)
 				selfRoute.GET("/models", controller.GetUserModels)
 				selfRoute.PUT("/self", middleware.CriticalRateLimit(), middleware.DisableCache(), controller.UpdateSelf)
@@ -236,6 +238,33 @@ func SetApiRouter(router *gin.Engine) {
 		platformLogRoute.Use(middleware.RootAuth())
 		{
 			platformLogRoute.GET("/", controller.GetPlatformEvents)
+		}
+		// UNIFYAPI-FORK: per-channel traffic, reliability and latency, and the
+		// alerts an external alerter polls. RootAuth: it lists every supplier
+		// and its host. See controller/unifyapi_upstream_health.go.
+		upstreamHealthRoute := apiRouter.Group("/upstream-health")
+		upstreamHealthRoute.Use(middleware.RootAuth())
+		{
+			upstreamHealthRoute.GET("/summary", controller.GetUpstreamHealthSummary)
+			upstreamHealthRoute.GET("/series", controller.GetUpstreamHealthSeries)
+			upstreamHealthRoute.GET("/alerts", controller.GetUpstreamHealthAlerts)
+		}
+		// UNIFYAPI-FORK: the contract SLA. See router/unifyapi_sla_contract.go.
+		registerSLAContractRoutes(apiRouter)
+		// UNIFYAPI-FORK: purchase price, selling price and margin per
+		// channel. RootAuth: upstream cost is internal. See
+		// controller/unifyapi_channel_margin.go.
+		apiRouter.GET("/channel/margins", middleware.RootAuth(), controller.GetChannelMargins)
+		// UNIFYAPI-FORK: the shadow balance ledger's status, mismatches and
+		// rows. RootAuth: every customer's balance. See
+		// controller/unifyapi_balance_ledger.go.
+		balanceLedgerRoute := apiRouter.Group("/balance-ledger")
+		balanceLedgerRoute.Use(middleware.RootAuth())
+		{
+			balanceLedgerRoute.GET("/status", controller.GetBalanceLedgerStatus)
+			balanceLedgerRoute.GET("/mismatches", controller.GetBalanceLedgerMismatches)
+			balanceLedgerRoute.GET("/entries", controller.GetBalanceLedgerEntries)
+			balanceLedgerRoute.POST("/check", controller.RunBalanceLedgerCheck)
 		}
 		optionRoute := apiRouter.Group("/option")
 		optionRoute.Use(middleware.RootAuth())

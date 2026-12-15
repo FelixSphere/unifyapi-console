@@ -327,6 +327,9 @@ export function ModelMutateDrawer({
       'grok.violation_deduction_amount': 0,
       RetryTimes: 0,
       ChannelDisableThreshold: '',
+      // UNIFYAPI-FORK: model-level automatic disabling.
+      ChannelModelDisableMinutes: 30,
+      ChannelModelDisableEscalateMinutes: 10,
       AutomaticDisableChannelEnabled: false,
       AutomaticEnableChannelEnabled: false,
       AutomaticDisableKeywords: '',

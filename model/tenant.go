@@ -132,7 +132,12 @@ func CreateTenantWithTx(tx *gorm.DB, tenant *Tenant) error {
 	}
 	base := tenant.Slug
 	for attempt := 0; attempt < 6; attempt++ {
-		err := tx.Create(tenant).Error
+		// UNIFYAPI-FORK: each attempt under a savepoint. A duplicate slug
+		// fails the INSERT, and on PostgreSQL that aborts the caller's whole
+		// transaction, so the retry below never worked there without one.
+		err := withSavepoint(tx, "tenant_slug", func(tx *gorm.DB) error {
+			return tx.Create(tenant).Error
+		})
 		if err == nil {
 			return nil
 		}
@@ -230,15 +235,24 @@ func EnsureTenantForUserTx(tx *gorm.DB, userId int) (*Tenant, error) {
 		Quota:   user.Quota,
 		Group:   user.Group,
 	}
-	if err := CreateTenantWithTx(tx, tenant); err != nil {
+	// UNIFYAPI-FORK: see unifyapi_wallet_move_cache.go.
+	if err := bumpWalletMoveAuthVersionTx(tx, user.Id); err != nil {
+		return nil, err
+	}
+	// UNIFYAPI-FORK: shadow balance ledger. The user row was read without a
+	// lock, so what it held when zeroed is read again under one.
+	ltx := WithLedger(tx, LedgerFor(LedgerReasonWalletMove, "user", user.Id))
+	before, haveBefore := lockedLedgerBalance(ltx, LedgerAccountUser, user.Id)
+	if err := CreateTenantWithTx(ltx, tenant); err != nil {
 		return nil, err
 	}
 
 	// Move the balance onto the tenant in the same transaction.
-	if err := tx.Model(&User{}).Where("id = ?", user.Id).
+	if err := ltx.Model(&User{}).Where("id = ?", user.Id).
 		Updates(map[string]any{"tenant_id": tenant.Id, "quota": 0}).Error; err != nil {
 		return nil, err
 	}
+	ledgerSetBalance(ltx, LedgerAccountUser, user.Id, before, haveBefore, 0)
 
 	return tenant, nil
 }
@@ -258,9 +272,11 @@ func EnsureTenantForUser(userId int) (*Tenant, error) {
 	if err != nil {
 		return nil, err
 	}
-	_ = invalidateUserCache(userId)
+	// UNIFYAPI-FORK: see unifyapi_wallet_move_cache.go.
 	if tenant != nil {
-		_ = invalidateBillingQuotaCache(BillingEntity{UserId: userId, TenantId: tenant.Id})
+		publishWalletMove(userId, tenant.Id)
+	} else {
+		_ = invalidateUserCache(userId)
 	}
 	return tenant, nil
 }
@@ -290,20 +306,33 @@ func AddUserToTenant(userId int, tenantId int) error {
 		if err := tx.First(&tenant, "id = ?", tenantId).Error; err != nil {
 			return err
 		}
-		if user.Quota != 0 {
-			if err := tx.Model(&Tenant{}).Where("id = ?", tenantId).
-				Update("quota", gorm.Expr("quota + ?", user.Quota)).Error; err != nil {
-				return err
-			}
+		// UNIFYAPI-FORK: see unifyapi_wallet_move_cache.go.
+		if err := bumpWalletMoveAuthVersionTx(tx, userId); err != nil {
+			return err
 		}
-		return tx.Model(&User{}).Where("id = ?", userId).
-			Updates(map[string]any{"tenant_id": tenantId, "quota": 0}).Error
+		// UNIFYAPI-FORK: shadow balance ledger; the user row is re-read
+		// under lock because the read above took none.
+		tx = WithLedger(tx, LedgerFor(LedgerReasonWalletMove, "user", userId))
+		before, haveBefore := lockedLedgerBalance(tx, LedgerAccountUser, userId)
+		if user.Quota != 0 {
+			result := tx.Model(&Tenant{}).Where("id = ?", tenantId).
+				Update("quota", gorm.Expr("quota + ?", user.Quota))
+			if result.Error != nil {
+				return result.Error
+			}
+			recordBillingEntityChange(tx, BillingEntity{UserId: userId, TenantId: tenantId}, int64(user.Quota), result.RowsAffected, nil)
+		}
+		if err := tx.Model(&User{}).Where("id = ?", userId).
+			Updates(map[string]any{"tenant_id": tenantId, "quota": 0}).Error; err != nil {
+			return err
+		}
+		ledgerSetBalance(tx, LedgerAccountUser, userId, before, haveBefore, 0)
+		return nil
 	})
 	if err != nil {
 		return err
 	}
-	_ = invalidateUserCache(userId)
-	_ = invalidateBillingQuotaCache(BillingEntity{UserId: userId, TenantId: tenantId})
+	publishWalletMove(userId, tenantId) // UNIFYAPI-FORK: see unifyapi_wallet_move_cache.go
 	return nil
 }
 

@@ -53,6 +53,9 @@ func InitChannelCache() {
 	// UNIFYAPI-FORK: every pricing group routes through every channel; see
 	// unifyapi_pricing_group_channel_access.go.
 	pricingGroups := routingPricingGroups()
+	// UNIFYAPI-FORK: models automatic disabling took off a channel, until
+	// their expiry; see unifyapi_channel_model_disable.go.
+	modelDisables := ActiveChannelModelDisables()
 	for _, channel := range channels {
 		if channel.Status != common.ChannelStatusEnabled {
 			continue // skip disabled channels
@@ -65,7 +68,13 @@ func InitChannelCache() {
 				newGroup2model2channels[group] = make(map[string][]int)
 			}
 			models := strings.Split(channel.Models, ",")
+			// UNIFYAPI-FORK: a model automatic disabling took off a channel is
+			// not routed to it; see unifyapi_channel_model_disable.go.
+			autoDisabled := disabledModelSet(modelDisables[channel.Id])
 			for _, model := range models {
+				if autoDisabled[strings.TrimSpace(model)] {
+					continue
+				}
 				if _, ok := newGroup2model2channels[group][model]; !ok {
 					newGroup2model2channels[group][model] = make([]int, 0)
 				}
@@ -161,7 +170,13 @@ func GetRandomSatisfiedChannelSelecting(group string, model string, retry int, r
 	// UNIFYAPI-FORK: a hard-limited channel that is full is not a candidate at
 	// all, unlike the soft limit below. When that leaves nothing, say so rather
 	// than "no channel": the model is served, it is just full this minute.
-	if channels = dropHardRateLimitedChannelIds(channels); len(channels) == 0 {
+	// UNIFYAPI-FORK: judged per model where the channel limits the model on
+	// its own (unifyapi_channel_model_rate_limit.go).
+	limitModel := model
+	if selection != nil && selection.LimitModel != "" {
+		limitModel = selection.LimitModel
+	}
+	if channels = dropHardRateLimitedChannelIdsForModel(channels, limitModel); len(channels) == 0 {
 		return nil, ErrChannelHardRateLimited
 	}
 	// UNIFYAPI-FORK: nor is a channel this user is over their own limit on.
@@ -224,7 +239,7 @@ func GetRandomSatisfiedChannelSelecting(group string, model string, retry int, r
 	// If every candidate is saturated we deliberately fall through with the full
 	// list rather than failing: shedding load is the upstream's job, and
 	// returning "no channel" would turn a slow minute into an outage.
-	if available := dropRateLimitedChannels(targetChannels); len(available) > 0 {
+	if available := dropRateLimitedChannelsForModel(targetChannels, limitModel); len(available) > 0 {
 		targetChannels = available
 		sumWeight = 0
 		for _, ch := range targetChannels {

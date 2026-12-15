@@ -119,10 +119,25 @@ func GetUserCache(userId int) (*UserBase, error) {
 			return nil, ErrUserAuthCachePending
 		}
 		if err := populateUserCache(*user); err != nil {
-			if errors.Is(err, ErrUserAuthCachePending) {
-				return nil, err
+			if !errors.Is(err, ErrUserAuthCachePending) {
+				common.SysLog("failed to synchronously populate user cache: " + err.Error())
+			} else {
+				// UNIFYAPI-FORK: a change committed between our read and the
+				// fill (a wallet move publishes its version only after its
+				// commit). The database already has it: read once more
+				// rather than fail the request. A change still pending (its
+				// fence above the database) is refused as before.
+				user, err = GetUserById(userId, false)
+				if err != nil {
+					return nil, err
+				}
+				if err := populateUserCache(*user); err != nil {
+					if errors.Is(err, ErrUserAuthCachePending) {
+						return nil, err
+					}
+					common.SysLog("failed to synchronously populate user cache: " + err.Error())
+				}
 			}
-			common.SysLog("failed to synchronously populate user cache: " + err.Error())
 		}
 	}
 	base := user.ToBaseUser()

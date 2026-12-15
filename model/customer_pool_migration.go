@@ -64,6 +64,9 @@ func BackfillCustomerPools(dryRun bool) (*CustomerPoolBackfillResult, error) {
 		result.Customers++
 		counted[customer.Group] = true
 
+		// UNIFYAPI-FORK: one customer's failure rolls back that customer
+		// only, and the run goes on to the others.
+		before, movedBefore := *result, len(moved)
 		err := DB.Transaction(func(tx *gorm.DB) error {
 			tenantId := customer.TenantId
 			if tenantId == 0 {
@@ -105,7 +108,8 @@ func BackfillCustomerPools(dryRun bool) (*CustomerPoolBackfillResult, error) {
 			return nil
 		})
 		if err != nil && err != errDryRun {
-			return nil, err
+			*result, moved = before, moved[:movedBefore]
+			result.Skipped = append(result.Skipped, fmt.Sprintf("customer %q: not moved: %s", customer.Name, err.Error()))
 		}
 	}
 	// UNIFYAPI-BRAND: a pricing group is a customer too. Logins the operator
@@ -141,6 +145,7 @@ func BackfillCustomerPools(dryRun bool) (*CustomerPoolBackfillResult, error) {
 		if !counted[group] {
 			result.Customers++
 		}
+		before, movedBefore := *result, len(moved) // UNIFYAPI-FORK: as above
 		err = DB.Transaction(func(tx *gorm.DB) error {
 			walletId, err := customerWalletTx(tx, group, group, slugFromName("customer-"+group))
 			if err != nil {
@@ -165,12 +170,12 @@ func BackfillCustomerPools(dryRun bool) (*CustomerPoolBackfillResult, error) {
 			return nil
 		})
 		if err != nil && err != errDryRun {
-			return nil, err
+			*result, moved = before, moved[:movedBefore]
+			result.Skipped = append(result.Skipped, fmt.Sprintf("pricing group %q: not moved: %s", group, err.Error()))
 		}
 	}
 	for _, member := range moved {
-		_ = invalidateUserCache(member.UserId)
-		_ = invalidateBillingQuotaCache(BillingEntity{UserId: member.UserId, TenantId: member.TenantId})
+		publishWalletMove(member.UserId, member.TenantId) // UNIFYAPI-FORK: see unifyapi_wallet_move_cache.go
 	}
 	return result, nil
 }
@@ -195,13 +200,19 @@ func (result *CustomerPoolBackfillResult) admitTx(tx *gorm.DB, user *User, tenan
 		if dryRun {
 			return false, nil
 		}
-		if err := tx.Model(&Tenant{}).Where("id = ?", tenantId).
-			Update("quota", gorm.Expr("quota + ?", user.Quota)).Error; err != nil {
+		// UNIFYAPI-FORK: shadow balance ledger.
+		ltx := WithLedger(tx, LedgerFor(LedgerReasonWalletMove, "pool_backfill", user.Id))
+		before, haveBefore := lockedLedgerBalance(ltx, LedgerAccountUser, user.Id)
+		swept := ltx.Model(&Tenant{}).Where("id = ?", tenantId).
+			Update("quota", gorm.Expr("quota + ?", user.Quota))
+		if err := swept.Error; err != nil {
 			return false, err
 		}
-		if err := tx.Model(&User{}).Where("id = ?", user.Id).Update("quota", 0).Error; err != nil {
+		recordBillingEntityChange(ltx, BillingEntity{UserId: user.Id, TenantId: tenantId}, int64(user.Quota), swept.RowsAffected, nil)
+		if err := ltx.Model(&User{}).Where("id = ?", user.Id).Update("quota", 0).Error; err != nil {
 			return false, err
 		}
+		ledgerSetBalance(ltx, LedgerAccountUser, user.Id, before, haveBefore, 0)
 		return true, nil
 	}
 	carried, err := quotaCarriedInto(tx, user)
@@ -213,7 +224,12 @@ func (result *CustomerPoolBackfillResult) admitTx(tx *gorm.DB, user *User, tenan
 		result.QuotaCarried += carried
 		return false, nil
 	}
-	if err := JoinCustomerPoolTx(tx, user.Id, tenantId); err != nil {
+	// UNIFYAPI-FORK: under a savepoint, so a member whose move fails part
+	// way is undone alone and, on PostgreSQL, the transaction can go on to the
+	// next member at all. Ledgered as a backfill move.
+	if err := withSavepoint(WithLedger(tx, LedgerFor(LedgerReasonWalletMove, "pool_backfill", user.Id)), "pool_member", func(tx *gorm.DB) error {
+		return JoinCustomerPoolTx(tx, user.Id, tenantId)
+	}); err != nil {
 		result.Skipped = append(result.Skipped,
 			fmt.Sprintf("user %d (%s): %s", user.Id, user.Username, err.Error()))
 		return false, nil

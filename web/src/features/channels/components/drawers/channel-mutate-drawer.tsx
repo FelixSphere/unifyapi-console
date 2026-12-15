@@ -173,6 +173,7 @@ import {
   collectNewDisallowedStatusCodeRedirects,
 } from '../../lib/status-code-risk-guard'
 import type { Channel } from '../../types'
+import { AutoDisabledModelsNotice } from '../auto-disabled-models'
 import { useChannels } from '../channels-provider'
 import { AdvancedCustomEditorDialog } from '../dialogs/advanced-custom-editor-dialog'
 import { FetchModelsDialog } from '../dialogs/fetch-models-dialog'
@@ -3296,6 +3297,13 @@ export function ChannelMutateDrawer({
                     >
                       <ChannelModelsSection>
                         <div className='space-y-5'>
+                          {/* UNIFYAPI-FORK: models disabled alone on this channel. */}
+                          {isEditing && channelId && (
+                            <AutoDisabledModelsNotice
+                              channelId={channelId}
+                              models={channelData?.data?.auto_disabled_models}
+                            />
+                          )}
                           <div className='border-border/60 bg-muted/10 rounded-lg border p-4'>
                             <FormField
                               control={form.control}

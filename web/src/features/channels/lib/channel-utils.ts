@@ -123,6 +123,88 @@ export function getChannelTypeIcon(type: number): string {
   return TYPE_TO_ICON[type] || 'OpenAI'
 }
 
+// UNIFYAPI-FORK: the Lobe icon of the vendor whose models a channel serves,
+// keyed by the vendor ids the server sends as model_vendor
+// (service/unifyapi_channel_model_vendor.go). Null for "mixed", for a vendor
+// without an icon and for an unknown one, so the caller falls back to the
+// channel type's icon.
+const MODEL_VENDOR_TO_ICON: Record<string, string> = {
+  anthropic: 'Claude',
+  openai: 'OpenAI',
+  google: 'Gemini',
+  zai: 'Zhipu',
+  moonshotai: 'Moonshot',
+  deepseek: 'DeepSeek',
+  alibaba: 'Qwen',
+  minimax: 'Minimax',
+  xai: 'XAI',
+  bytedance: 'Doubao',
+}
+
+export const MIXED_MODEL_VENDOR = 'mixed'
+
+export function getChannelModelVendorIcon(
+  modelVendor: string | null | undefined
+): string | null {
+  if (!modelVendor) return null
+  return MODEL_VENDOR_TO_ICON[modelVendor] ?? null
+}
+
+// UNIFYAPI-FORK: what a channel sells and how it talks to its upstream, as
+// two separate facts (operator request 2026-12-12). A Kimi or GLM channel on
+// the OpenAI protocol read as "OpenAI" when only the API type was shown.
+// Values are i18n keys.
+const MODEL_VENDOR_LABEL: Record<string, string> = {
+  anthropic: 'Anthropic',
+  'anthropic-cvp': 'Anthropic',
+  openai: 'OpenAI',
+  google: 'Google',
+  zai: 'Zhipu GLM',
+  moonshotai: 'Kimi',
+  deepseek: 'DeepSeek',
+  alibaba: 'Qwen',
+  minimax: 'MiniMax',
+  xai: 'xAI',
+  bytedance: 'Doubao',
+  typesafe: 'TypeSafe',
+  [MIXED_MODEL_VENDOR]: 'Multiple vendors',
+}
+
+/** The models' vendor as an i18n key, or null when the server knows none. */
+export function getChannelModelVendorLabel(
+  modelVendor: string | null | undefined
+): string | null {
+  if (!modelVendor) return null
+  return MODEL_VENDOR_LABEL[modelVendor] ?? null
+}
+
+const CHANNEL_INTERFACE_LABEL: Record<number, string> = {
+  1: 'OpenAI-compatible',
+  3: 'Azure OpenAI',
+  14: 'Anthropic native',
+  24: 'Gemini native',
+  33: 'AWS Bedrock',
+  41: 'Vertex',
+}
+
+/** The API protocol a channel type speaks, as an i18n key. */
+export function getChannelInterfaceLabel(type: number): string {
+  return CHANNEL_INTERFACE_LABEL[type] ?? getChannelTypeLabel(type)
+}
+
+/**
+ * The icon a channel row shows: its models' vendor when they share one,
+ * otherwise its API type's.
+ */
+export function getChannelDisplayIcon(
+  channel: Pick<Channel, 'type' | 'model_vendor'>
+): string {
+  return (
+    getChannelModelVendorIcon(channel.model_vendor) ??
+    getChannelTypeIcon(channel.type)
+  )
+}
+
 // ============================================================================
 // Status Utilities
 // ============================================================================
@@ -707,6 +789,19 @@ export function aggregateChannelsByTag(
           tagRow.group += `,${g}`
         }
       })
+    }
+
+    // UNIFYAPI-FORK: the children's model vendor when they share one,
+    // otherwise mixed. Children the server could not place are left out.
+    if (childCount === 1) {
+      tagRow.model_vendor = channel.model_vendor
+    } else if (
+      channel.model_vendor &&
+      tagRow.model_vendor !== channel.model_vendor
+    ) {
+      tagRow.model_vendor = tagRow.model_vendor
+        ? MIXED_MODEL_VENDOR
+        : channel.model_vendor
     }
 
     // Aggregate status (enabled if any child is enabled)

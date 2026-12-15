@@ -50,6 +50,13 @@ const (
 	SLAUpstreamNotSent      = "not_sent"      // nothing was sent upstream
 )
 
+// SLAStatusClientClosed is sla.status for a request whose caller had gone
+// before we answered: nginx's 499, "client closed request". The error the
+// relay then writes goes to a closed connection, so the 5xx it carries was
+// never received by anyone and is not a 5xx returned by the platform.
+// other.status_code keeps the status the relay produced.
+const SLAStatusClientClosed = 499
+
 // Values of sla.refused_by: why we answered without sending anything upstream.
 const (
 	SLARefusedAuth             = "auth"
@@ -131,6 +138,9 @@ type SLAOutcome struct {
 	// The stream ended because the caller left, not because it failed.
 	streamEndedByCaller bool
 	breakerSkipped      []int
+	// The caller's request context was already done when the final error
+	// row was written: nobody received the error.
+	callerGone bool
 }
 
 // SLAOutcomeOf returns the request's outcome, creating it on first use.
@@ -356,6 +366,12 @@ func (o *SLAOutcome) Record(final bool, status int, streamError bool, refusedBy 
 		record.Surge = &evidence
 		record.Degraded = slaDegraded(record.UpstreamKind, o.upstreamStatus, streamError, o.streamEndedByCaller, refusedBy)
 	}
+	// UNIFYAPI-FORK: an error answered to nobody is recorded as 499, not as
+	// the 5xx the relay wrote to the closed connection. upstream_kind still
+	// says what the attempt came to.
+	if status >= 400 && (o.callerGone || record.UpstreamKind == SLAUpstreamClientGone) {
+		record.Status = SLAStatusClientClosed
+	}
 	if o.lastSentStatus > 0 {
 		record.LastUpstreamStatus = GetPointer(o.lastSentStatus)
 	}
@@ -471,6 +487,17 @@ func (o *SLAOutcome) CallerLeftBeforeNextAttempt() {
 	defer o.mu.Unlock()
 	o.upstreamStatus = 0
 	o.upstreamKind = SLAUpstreamClientGone
+}
+
+// NoteCallerGone records that the caller's request context was done when the
+// request's final error row was written, so the error reached nobody.
+func (o *SLAOutcome) NoteCallerGone() {
+	if o == nil {
+		return
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.callerGone = true
 }
 
 // NoteSurge records that surge protection found the request inside a surge.

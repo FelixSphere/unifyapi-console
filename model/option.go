@@ -56,6 +56,10 @@ func InitOptionMap() {
 	common.OptionMap["TaskEnabled"] = strconv.FormatBool(common.TaskEnabled)
 	common.OptionMap["DataExportEnabled"] = strconv.FormatBool(common.DataExportEnabled)
 	common.OptionMap["ChannelDisableThreshold"] = strconv.FormatFloat(common.ChannelDisableThreshold, 'f', -1, 64)
+	// UNIFYAPI-FORK: model-level automatic disabling; see
+	// setting/operation_setting/unifyapi_channel_model_disable.go.
+	common.OptionMap["ChannelModelDisableMinutes"] = strconv.Itoa(operation_setting.ChannelModelDisableMinutes)
+	common.OptionMap["ChannelModelDisableEscalateMinutes"] = strconv.Itoa(operation_setting.ChannelModelDisableEscalateMinutes)
 	common.OptionMap["EmailDomainRestrictionEnabled"] = strconv.FormatBool(common.EmailDomainRestrictionEnabled)
 	common.OptionMap["EmailAliasRestrictionEnabled"] = strconv.FormatBool(common.EmailAliasRestrictionEnabled)
 	common.OptionMap["EmailDomainWhitelist"] = strings.Join(common.EmailDomainWhitelist, ",")
@@ -202,6 +206,8 @@ func InitOptionMap() {
 	common.OptionMap["RetryTimes"] = strconv.Itoa(common.RetryTimes)
 	// UNIFYAPI-FORK: see controller/unifyapi_log_retention_task.go
 	common.OptionMap[common.LogRetentionDaysOptionKey] = strconv.Itoa(common.LogRetentionDays)
+	// UNIFYAPI-FORK: shadow balance ledger, off by default; see unifyapi_balance_ledger.go
+	common.OptionMap[BalanceLedgerOptionKey] = "false"
 	common.OptionMap["DataExportInterval"] = strconv.Itoa(common.DataExportInterval)
 	common.OptionMap["DataExportDefaultTime"] = common.DataExportDefaultTime
 	common.OptionMap["DefaultCollapseSidebar"] = strconv.FormatBool(common.DefaultCollapseSidebar)
@@ -314,6 +320,17 @@ func validateOptionValueWithDB(db *gorm.DB, key string, value string) error {
 	}
 	if key == "MaxTokenAutoGroups" {
 		return setting.ValidateMaxTokenAutoGroups(value)
+	}
+	// UNIFYAPI-FORK: the Upstream health alert rules; a bad value would
+	// otherwise fall back to the defaults silently.
+	if key == UpstreamHealthAlertRulesOptionKey {
+		_, err := ParseUpstreamHealthAlertRules(value)
+		return err
+	}
+	// UNIFYAPI-FORK: the contract SLA's operator-kept exclusions and
+	// calendar. See unifyapi_sla_contract_exclusions.go.
+	if handled, err := ValidateSLAContractOption(key, value); handled {
+		return err
 	}
 	// UNIFYAPI-FORK: 0 or at least 30 days.
 	if key == common.LogRetentionDaysOptionKey {
@@ -830,6 +847,9 @@ func updateOptionMapLocked(key string, value string) (err error) {
 		err = setting.UpdateModelRequestTokenLimitGroupByJSONString(value)
 	case "RetryTimes":
 		common.RetryTimes, _ = strconv.Atoi(value)
+	// UNIFYAPI-FORK: shadow balance ledger switch.
+	case BalanceLedgerOptionKey:
+		SetBalanceLedgerSwitch(value)
 	// UNIFYAPI-FORK: a row written straight into the database skips the
 	// save-time check, so a value that would not have been accepted there
 	// leaves retention off, never on with a short window.
@@ -885,6 +905,12 @@ func updateOptionMapLocked(key string, value string) (err error) {
 	//	common.ChatLink2 = value
 	case "ChannelDisableThreshold":
 		common.ChannelDisableThreshold, _ = strconv.ParseFloat(value, 64)
+	// UNIFYAPI-FORK: as above; an unparsable or non-positive value falls back
+	// to the default where it is read.
+	case "ChannelModelDisableMinutes":
+		operation_setting.ChannelModelDisableMinutes, _ = strconv.Atoi(strings.TrimSpace(value))
+	case "ChannelModelDisableEscalateMinutes":
+		operation_setting.ChannelModelDisableEscalateMinutes, _ = strconv.Atoi(strings.TrimSpace(value))
 	case "QuotaPerUnit":
 		common.QuotaPerUnit, _ = strconv.ParseFloat(value, 64)
 	case "SensitiveWords":

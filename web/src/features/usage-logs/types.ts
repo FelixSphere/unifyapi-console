@@ -177,6 +177,8 @@ export interface LogOtherData {
   completion_ratio?: number
   model_price?: number
   group_ratio?: number
+  // UNIFYAPI-FORK: the model vendor of the key that made the request.
+  token_vendor?: string
   user_group_ratio?: number
   cache_ratio?: number
   cache_creation_ratio?: number

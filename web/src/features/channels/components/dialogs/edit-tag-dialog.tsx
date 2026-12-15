@@ -49,6 +49,7 @@ import {
 import { channelsQueryKeys } from '../../lib'
 import type { TagOperationParams } from '../../types'
 import { useChannels } from '../channels-provider'
+import { TagOverwriteConfirm } from './tag-overwrite-confirm'
 
 type EditTagDialogProps = {
   open: boolean
@@ -67,6 +68,13 @@ export function EditTagDialog({ open, onOpenChange }: EditTagDialogProps) {
   const [modelMapping, setModelMapping] = useState('')
   const [selectedGroups, setSelectedGroups] = useState<string[]>([])
   const [isSubmitting, setIsSubmitting] = useState(false)
+  // UNIFYAPI-FORK: the models field is prefilled with one channel's models;
+  // sending it unchanged would overwrite every channel's models with them.
+  const [initialModels, setInitialModels] = useState('')
+  const [pendingParams, setPendingParams] = useState<Record<
+    string,
+    string | null
+  > | null>(null)
 
   // Fetch tag models
   const { data: tagModelsData, isLoading: isLoadingTagModels } = useQuery({
@@ -105,8 +113,10 @@ export function EditTagDialog({ open, onOpenChange }: EditTagDialogProps) {
       if (tagModelsData?.data) {
         const models = tagModelsData.data.split(',').filter(Boolean)
         setSelectedModels(models)
+        setInitialModels(models.join(','))
       } else {
         setSelectedModels([])
+        setInitialModels('')
       }
     }
   }, [open, currentTag, tagModelsData])
@@ -158,38 +168,38 @@ export function EditTagDialog({ open, onOpenChange }: EditTagDialogProps) {
     if (!currentTag) return
     if (!validateForm()) return
 
-    // Check if anything changed
-    const hasChanges =
-      newTag !== currentTag ||
-      modelMapping.trim() ||
-      selectedModels.length > 0 ||
-      selectedGroups.length > 0
+    const params: Record<string, string | null> = { tag: currentTag }
+    if (newTag && newTag !== currentTag) {
+      params.new_tag = newTag || null
+    }
+    if (modelMapping.trim()) {
+      params.model_mapping = modelMapping
+    }
+    const models = selectedModels.join(',')
+    if (selectedModels.length > 0 && models !== initialModels) {
+      params.models = models
+    }
+    if (selectedGroups.length > 0) {
+      params.groups = selectedGroups.join(',')
+    }
 
-    if (!hasChanges) {
+    if (Object.keys(params).length === 1) {
       toast.warning(t('No changes to save'))
       return
     }
 
+    // UNIFYAPI-FORK: models and groups are written to every channel of the
+    // tag; confirm with the count first.
+    if (params.models !== undefined || params.groups !== undefined) {
+      setPendingParams(params)
+      return
+    }
+    await submitParams(params)
+  }
+
+  const submitParams = async (params: Record<string, string | null>) => {
     setIsSubmitting(true)
     try {
-      const params: Record<string, string | null> = { tag: currentTag }
-
-      if (newTag && newTag !== currentTag) {
-        params.new_tag = newTag || null
-      }
-
-      if (modelMapping.trim()) {
-        params.model_mapping = modelMapping
-      }
-
-      if (selectedModels.length > 0) {
-        params.models = selectedModels.join(',')
-      }
-
-      if (selectedGroups.length > 0) {
-        params.groups = selectedGroups.join(',')
-      }
-
       const response = await editTagChannels(
         params as unknown as TagOperationParams
       )
@@ -197,6 +207,7 @@ export function EditTagDialog({ open, onOpenChange }: EditTagDialogProps) {
       if (response.success) {
         toast.success(t('Tag updated successfully'))
         queryClient.invalidateQueries({ queryKey: channelsQueryKeys.lists() })
+        setPendingParams(null)
         onOpenChange(false)
       } else {
         toast.error(response.message || t('Failed to update tag'))
@@ -438,6 +449,22 @@ export function EditTagDialog({ open, onOpenChange }: EditTagDialogProps) {
           </div>
         </div>
       </ScrollArea>
+      {/* UNIFYAPI-FORK */}
+      <TagOverwriteConfirm
+        open={pendingParams !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingParams(null)
+        }}
+        tag={currentTag}
+        fields={[
+          ...(pendingParams?.models !== undefined ? [t('Models')] : []),
+          ...(pendingParams?.groups !== undefined ? [t('Groups')] : []),
+        ]}
+        isLoading={isSubmitting}
+        onConfirm={() => {
+          if (pendingParams) void submitParams(pendingParams)
+        }}
+      />
     </Dialog>
   )
 }

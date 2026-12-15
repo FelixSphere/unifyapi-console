@@ -23,6 +23,7 @@ import {
   CreditCard,
   FileText,
   FlaskConical,
+  HeartPulse,
   Key,
   LayoutDashboard,
   LifeBuoy,
@@ -180,6 +181,14 @@ export function useSidebarData(): SidebarData {
             title: t('Platform Log'),
             url: '/platform-log',
             icon: ShieldAlert,
+            requiredRole: ROLE.SUPER_ADMIN,
+          },
+          {
+            // UNIFYAPI-FORK: per-channel traffic, reliability and latency.
+            // Names every supplier and its host, hence SUPER_ADMIN.
+            title: t('Upstream Health'),
+            url: '/upstream-health',
+            icon: HeartPulse,
             requiredRole: ROLE.SUPER_ADMIN,
           },
           {

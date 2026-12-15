@@ -504,9 +504,19 @@ func processChannelError(c *gin.Context, channelError types.ChannelError, err *t
 	// 不要使用context获取渠道信息，异步处理时可能会出现渠道信息不一致的情况
 	// do not use context to get channel info, there may be inconsistent channel info when processing asynchronously
 	if service.ShouldDisableChannel(err) && channelError.AutoBan {
-		gopool.Go(func() {
-			service.DisableChannel(channelError, err.ErrorWithStatusCode())
-		})
+		// UNIFYAPI-FORK: a model-level error on a channel serving several
+		// models disables that model only; see
+		// service/unifyapi_channel_disable_scope.go. The name is read here,
+		// not in the goroutine, for the reason given above.
+		// The channel test runs it inline to count what was disabled.
+		disableModel := model.ChannelDisableModelName(c)
+		if c.GetBool(channelTestDisablesInline) {
+			c.Set(channelTestDisableOutcome, service.DisableChannelOrModel(channelError, disableModel, err, err.ErrorWithStatusCode()))
+		} else {
+			gopool.Go(func() {
+				service.DisableChannelOrModel(channelError, disableModel, err, err.ErrorWithStatusCode())
+			})
+		}
 	}
 
 	if constant.ErrorLogEnabled && types.IsRecordErrorLog(err) {

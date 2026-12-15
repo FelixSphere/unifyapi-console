@@ -438,10 +438,12 @@ func PostConsumeQuota(relayInfo *relaycommon.RelayInfo, quota int, preConsumedQu
 		}
 	} else {
 		// Wallet
+		// UNIFYAPI-FORK: ledger reason and request reference.
+		meta := model.LedgerFor(model.LedgerReasonConsumeSettle, "request", relayInfo.RequestId)
 		if quota > 0 {
-			err = model.DecreaseUserQuota(relayInfo.UserId, quota, false)
+			err = model.DecreaseUserQuotaFor(meta, relayInfo.UserId, quota, false)
 		} else {
-			err = model.IncreaseUserQuota(relayInfo.UserId, -quota, false)
+			err = model.IncreaseUserQuotaFor(meta, relayInfo.UserId, -quota, false)
 		}
 		if err != nil {
 			return err

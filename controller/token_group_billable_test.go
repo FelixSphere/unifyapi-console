@@ -94,12 +94,14 @@ func TestATokenCannotBeCreatedUnderAnotherCustomersGroup(t *testing.T) {
 }
 
 func TestATokenInTheOwnersOwnGroupIsStillAccepted(t *testing.T) {
-	setupTokenControllerTestDB(t)
+	db := setupTokenControllerTestDB(t)
 	setupTokenGroupBillableTest(t)
+	// Every customer key names a vendor since 2026-12-11.
+	routeForTokenVendorTest(t, db, "Kingdee", "glm-5")
 
 	ctx, recorder := kingdeeContext(t, http.MethodPost, "/api/token/", map[string]any{
 		"name": "mine", "expired_time": -1, "remain_quota": 0,
-		"unlimited_quota": true, "group": "Kingdee",
+		"unlimited_quota": true, "group": "Kingdee", "vendor": "zai",
 	})
 	AddToken(ctx)
 
@@ -109,14 +111,16 @@ func TestATokenInTheOwnersOwnGroupIsStillAccepted(t *testing.T) {
 }
 
 func TestAnEmptyTokenGroupIsStillAccepted(t *testing.T) {
-	setupTokenControllerTestDB(t)
+	db := setupTokenControllerTestDB(t)
 	setupTokenGroupBillableTest(t)
+	// Every customer key names a vendor since 2026-12-11.
+	routeForTokenVendorTest(t, db, "Kingdee", "glm-5")
 
 	// Empty means "use my own", which effectiveUsingGroup resolves; refusing it
 	// would break every token created without naming a group.
 	ctx, recorder := kingdeeContext(t, http.MethodPost, "/api/token/", map[string]any{
 		"name": "unset", "expired_time": -1, "remain_quota": 0,
-		"unlimited_quota": true, "group": "",
+		"unlimited_quota": true, "group": "", "vendor": "zai",
 	})
 	AddToken(ctx)
 

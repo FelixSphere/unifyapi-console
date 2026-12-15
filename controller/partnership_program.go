@@ -13,7 +13,10 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
 	"github.com/gin-gonic/gin"
@@ -81,6 +84,21 @@ func ConnectExistingUserToPartnership(c *gin.Context) {
 		}
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
 		return
+	}
+	// UNIFYAPI-FORK: joining the customer's wallet advanced the login's
+	// AuthVersion (model/unifyapi_wallet_move_cache.go), which ends every
+	// session issued before it. Keep the one that asked, as a security change
+	// does, and hand it its rotated token.
+	if connection.WalletMoved {
+		if identity, ok := middleware.GetSessionAuthIdentity(c); ok {
+			bundle, err := service.AdvanceCurrentSessionToUserVersion(identity, "wallet_moved")
+			if err != nil {
+				common.ApiError(c, err)
+				return
+			}
+			c.JSON(http.StatusOK, gin.H{"success": true, "message": "", "data": connection, "auth": authRotationData(bundle)})
+			return
+		}
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "", "data": connection})
 }

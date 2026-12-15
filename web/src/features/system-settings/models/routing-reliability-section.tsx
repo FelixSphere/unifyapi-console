@@ -70,6 +70,13 @@ const routingReliabilitySchema = z
   .object({
     RetryTimes: z.coerce.number().min(0).max(10),
     ChannelDisableThreshold: numericString,
+    // UNIFYAPI-FORK: model-level automatic disabling.
+    ChannelModelDisableMinutes: z.coerce.number().int().min(1).max(10080),
+    ChannelModelDisableEscalateMinutes: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(10080),
     AutomaticDisableChannelEnabled: z.boolean(),
     AutomaticEnableChannelEnabled: z.boolean(),
     AutomaticDisableKeywords: z.string(),
@@ -119,6 +126,8 @@ type RoutingReliabilitySectionProps = {
   defaultValues: {
     RetryTimes: number
     ChannelDisableThreshold: string
+    ChannelModelDisableMinutes: number
+    ChannelModelDisableEscalateMinutes: number
     AutomaticDisableChannelEnabled: boolean
     AutomaticEnableChannelEnabled: boolean
     AutomaticDisableKeywords: string
@@ -137,6 +146,8 @@ function normalizeLineEndings(value: string) {
 type NormalizedRoutingReliabilityValues = {
   RetryTimes: number
   ChannelDisableThreshold: string
+  ChannelModelDisableMinutes: number
+  ChannelModelDisableEscalateMinutes: number
   AutomaticDisableChannelEnabled: boolean
   AutomaticEnableChannelEnabled: boolean
   AutomaticDisableKeywords: string
@@ -156,6 +167,9 @@ const buildFormDefaults = (
 ): RoutingReliabilityFormInput => ({
   RetryTimes: defaults.RetryTimes ?? 0,
   ChannelDisableThreshold: defaults.ChannelDisableThreshold ?? '',
+  ChannelModelDisableMinutes: defaults.ChannelModelDisableMinutes ?? 30,
+  ChannelModelDisableEscalateMinutes:
+    defaults.ChannelModelDisableEscalateMinutes ?? 10,
   AutomaticDisableChannelEnabled: defaults.AutomaticDisableChannelEnabled,
   AutomaticEnableChannelEnabled: defaults.AutomaticEnableChannelEnabled,
   AutomaticDisableKeywords: normalizeLineEndings(
@@ -179,6 +193,9 @@ const normalizeDefaults = (
 ): NormalizedRoutingReliabilityValues => ({
   RetryTimes: defaults.RetryTimes ?? 0,
   ChannelDisableThreshold: (defaults.ChannelDisableThreshold ?? '').trim(),
+  ChannelModelDisableMinutes: defaults.ChannelModelDisableMinutes ?? 30,
+  ChannelModelDisableEscalateMinutes:
+    defaults.ChannelModelDisableEscalateMinutes ?? 10,
   AutomaticDisableChannelEnabled: defaults.AutomaticDisableChannelEnabled,
   AutomaticEnableChannelEnabled: defaults.AutomaticEnableChannelEnabled,
   AutomaticDisableKeywords: normalizeLineEndings(
@@ -204,6 +221,8 @@ const normalizeFormValues = (
 ): NormalizedRoutingReliabilityValues => ({
   RetryTimes: values.RetryTimes,
   ChannelDisableThreshold: values.ChannelDisableThreshold.trim(),
+  ChannelModelDisableMinutes: values.ChannelModelDisableMinutes,
+  ChannelModelDisableEscalateMinutes: values.ChannelModelDisableEscalateMinutes,
   AutomaticDisableChannelEnabled: values.AutomaticDisableChannelEnabled,
   AutomaticEnableChannelEnabled: values.AutomaticEnableChannelEnabled,
   AutomaticDisableKeywords: normalizeLineEndings(
@@ -524,6 +543,61 @@ export function RoutingReliabilitySection({
                     <FormDescription>
                       {t(
                         'Automatically disable channels exceeding this response time'
+                      )}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              {/* UNIFYAPI-FORK: model-level automatic disabling. */}
+              <FormField
+                control={form.control}
+                name='ChannelModelDisableMinutes'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>
+                      {t('Model disable duration (minutes)')}
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        type='number'
+                        min={1}
+                        step={1}
+                        value={field.value as number}
+                        onChange={(event) => field.onChange(event.target.value)}
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      {t(
+                        'On a channel serving several models, a model-level error disables only that model for this long; then it routes again'
+                      )}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name='ChannelModelDisableEscalateMinutes'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>
+                      {t('Model disable escalation window (minutes)')}
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        type='number'
+                        min={1}
+                        step={1}
+                        value={field.value as number}
+                        onChange={(event) => field.onChange(event.target.value)}
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      {t(
+                        'If a second model on the same channel is disabled within this window, the whole channel is disabled instead'
                       )}
                     </FormDescription>
                     <FormMessage />

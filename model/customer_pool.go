@@ -40,6 +40,12 @@ func JoinCustomerPoolTx(tx *gorm.DB, userId, tenantId int) error {
 	if userId <= 0 || tenantId <= 0 {
 		return errors.New("user id and tenant id are required")
 	}
+	// UNIFYAPI-FORK: shadow balance ledger; both rows below are read under
+	// lock, so their values are the exact before-balances. A caller's reason
+	// (a backfill, say) is kept.
+	if _, tagged := ledgerMetaOf(tx); !tagged {
+		tx = WithLedger(tx, LedgerFor(LedgerReasonWalletMove, "user", userId))
+	}
 	var user User
 	if err := lockForUpdate(tx).First(&user, userId).Error; err != nil {
 		return err
@@ -54,6 +60,7 @@ func JoinCustomerPoolTx(tx *gorm.DB, userId, tenantId int) error {
 	}
 
 	carried := user.Quota
+	var solo Tenant
 	if user.TenantId != 0 {
 		var members int64
 		if err := tx.Model(&User{}).Where("tenant_id = ?", user.TenantId).
@@ -63,27 +70,39 @@ func JoinCustomerPoolTx(tx *gorm.DB, userId, tenantId int) error {
 		if members > 1 {
 			return fmt.Errorf("%w: tenant %d has %d members", ErrAlreadyInAnotherPool, user.TenantId, members)
 		}
-		var solo Tenant
 		if err := lockForUpdate(tx).First(&solo, user.TenantId).Error; err != nil {
 			return err
 		}
 		carried += solo.Quota
+	}
+	// UNIFYAPI-FORK: past the last refusal; see unifyapi_wallet_move_cache.go.
+	if err := bumpWalletMoveAuthVersionTx(tx, user.Id); err != nil {
+		return err
+	}
+	if user.TenantId != 0 {
 		if solo.Quota != 0 {
 			if err := tx.Model(&Tenant{}).Where("id = ?", solo.Id).
 				Update("quota", 0).Error; err != nil {
 				return err
 			}
+			ledgerSetBalance(tx, LedgerAccountTenant, solo.Id, int64(solo.Quota), true, 0)
 		}
 	}
 
 	if carried != 0 {
-		if err := tx.Model(&Tenant{}).Where("id = ?", tenantId).
-			Update("quota", gorm.Expr("quota + ?", carried)).Error; err != nil {
-			return err
+		result := tx.Model(&Tenant{}).Where("id = ?", tenantId).
+			Update("quota", gorm.Expr("quota + ?", carried))
+		if result.Error != nil {
+			return result.Error
 		}
+		recordBillingEntityChange(tx, BillingEntity{UserId: user.Id, TenantId: tenantId}, int64(carried), result.RowsAffected, nil)
 	}
-	return tx.Model(&User{}).Where("id = ?", user.Id).
-		Updates(map[string]any{"tenant_id": tenantId, "quota": 0}).Error
+	if err := tx.Model(&User{}).Where("id = ?", user.Id).
+		Updates(map[string]any{"tenant_id": tenantId, "quota": 0}).Error; err != nil {
+		return err
+	}
+	ledgerSetBalance(tx, LedgerAccountUser, user.Id, int64(user.Quota), true, 0)
+	return nil
 }
 
 // JoinCustomerPool is the non-transactional entry point, and refreshes the
@@ -95,8 +114,7 @@ func JoinCustomerPool(userId, tenantId int) error {
 	}); err != nil {
 		return err
 	}
-	_ = invalidateUserCache(userId)
-	_ = invalidateBillingQuotaCache(BillingEntity{UserId: userId, TenantId: tenantId})
+	publishWalletMove(userId, tenantId) // UNIFYAPI-FORK: see unifyapi_wallet_move_cache.go
 	return nil
 }
 

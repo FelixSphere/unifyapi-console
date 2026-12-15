@@ -36,6 +36,7 @@ import { formatQuota } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 import { API_KEY_STATUSES } from '../constants'
+import { tokenVendorKeyLabel } from '../lib/unifyapi-vendors'
 import type { ApiKey } from '../types'
 import { ApiKeyGroupCell } from './api-key-group-cell'
 import { ApiKeyTimestampCell } from './api-key-timestamp-cell'
@@ -46,6 +47,7 @@ import {
   UnlimitedQuotaBadge,
 } from './api-keys-cells'
 import { DataTableRowActions } from './data-table-row-actions'
+import { TokenVendorIcon } from './unifyapi-vendor-icon'
 
 function getQuotaProgressColor(percentage: number): string {
   if (percentage <= 10) return '[&_[data-slot=progress-indicator]]:bg-rose-500'
@@ -189,6 +191,31 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
         )
       },
       size: 170,
+    },
+    // UNIFYAPI-FORK: which vendor the key is for ("GLM key").
+    {
+      id: 'vendor',
+      accessorKey: 'vendor',
+      header: t('Model vendor'),
+      cell: ({ row }) => (
+        <span className='flex min-w-0 items-center gap-1.5'>
+          {row.original.vendor && (
+            <TokenVendorIcon
+              vendorId={row.original.vendor}
+              size={12}
+              className='rounded'
+            />
+          )}
+          <StatusBadge
+            label={tokenVendorKeyLabel(t, row.original.vendor)}
+            size='sm'
+            showDot={false}
+            copyable={false}
+          />
+        </span>
+      ),
+      enableSorting: false,
+      size: 150,
     },
     {
       accessorKey: 'group',

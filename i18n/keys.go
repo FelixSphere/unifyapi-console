@@ -340,3 +340,10 @@ const (
 	MsgCustomOAuthBindingNotFound   = "custom_oauth.binding_not_found"
 	MsgCustomOAuthProviderIdInvalid = "custom_oauth.provider_id_field_invalid"
 )
+
+// UNIFYAPI-FORK: vendor-scoped API keys.
+const (
+	MsgDistributorTokenVendorForbidden = "distributor.token_vendor_forbidden"
+	MsgTokenVendorUnavailable          = "token.vendor_unavailable"
+	MsgTokenVendorRequired             = "token.vendor_required"
+)

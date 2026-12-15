@@ -99,6 +99,10 @@ type ChannelSelection struct {
 	// ProbeSlots: half-open channels this request holds a probe slot on and
 	// has not attempted yet.
 	ProbeSlots []int
+	// UNIFYAPI-FORK: LimitModel is the model per-model rate limits are judged
+	// under, fixed at the first attempt (RememberChannelLimitModel). Empty
+	// means the model being selected for.
+	LimitModel string
 }
 
 type breakerBucket struct {

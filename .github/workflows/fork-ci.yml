@@ -91,6 +91,15 @@ jobs:
         env:
           GOWORK: off
 
+      # The money-path suites again with the shadow balance ledger switched
+      # on (model/unifyapi_balance_ledger.go): with it on, and even with its
+      # table missing, every existing billing test must pass unchanged.
+      - name: Test money paths with the balance ledger on
+        run: go test ./model ./service ./controller
+        env:
+          GOWORK: off
+          BALANCE_LEDGER_TEST: 'on'
+
       # The inherited application is not close to 90% repository-wide. Keep a
       # hard, honest floor on the pure engine that decides tiered customer
       # charges; expand this package list as other billing layers are isolated.

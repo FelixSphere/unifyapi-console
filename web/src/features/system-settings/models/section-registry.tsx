@@ -73,6 +73,9 @@ const MODELS_SECTIONS = [
         defaultValues={{
           RetryTimes: settings.RetryTimes,
           ChannelDisableThreshold: settings.ChannelDisableThreshold,
+          ChannelModelDisableMinutes: settings.ChannelModelDisableMinutes,
+          ChannelModelDisableEscalateMinutes:
+            settings.ChannelModelDisableEscalateMinutes,
           AutomaticDisableChannelEnabled:
             settings.AutomaticDisableChannelEnabled,
           AutomaticEnableChannelEnabled: settings.AutomaticEnableChannelEnabled,

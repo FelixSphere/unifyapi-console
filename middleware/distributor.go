@@ -50,6 +50,17 @@ func Distribute() func(c *gin.Context) {
 		if modelRequest != nil {
 			noteRequestedModel(c, modelRequest.Model)
 		}
+		// UNIFYAPI-FORK: a vendor key calls only its vendor's models, decided
+		// per request so a model added to the vendor later is callable. A key
+		// with no vendor is unchanged. See service/unifyapi_token_vendor.go.
+		// A remix names no model; relay.ResolveOriginTask checks the stored
+		// task's model instead.
+		if modelRequest != nil && modelRequest.Model != "" {
+			if refusal := service.TokenVendorRefusal(c, modelRequest.Model); refusal != "" {
+				abortWithOpenAiMessage(c, http.StatusForbidden, refusal)
+				return
+			}
+		}
 		if ok {
 			id, err := strconv.Atoi(channelId.(string))
 			if err != nil {
@@ -73,7 +84,7 @@ func Distribute() func(c *gin.Context) {
 				if modelRequest != nil {
 					pinnedModel = modelRequest.Model
 				}
-				switch service.AdmitSelectedChannel(c, channel) {
+				switch service.AdmitSelectedChannelForModel(c, channel, pinnedModel) {
 				case service.ChannelHardLimited:
 					abortChannelHardRateLimited(c, pinnedModel)
 					return
@@ -170,7 +181,7 @@ func Distribute() func(c *gin.Context) {
 					affinityBreakerOpen := preferredUsable && !service.AdmitPreferredChannelBreaker(c, preferred.Id)
 					affinityHardLimited := preferredUsable && !affinityBreakerOpen &&
 						affinityServesRequest(c, routing, usingGroup, modelRequest.Model, preferred.Id) &&
-						service.AdmitSelectedChannel(c, preferred) != service.ChannelAdmitted
+						service.AdmitSelectedChannelForModel(c, preferred, modelRequest.Model) != service.ChannelAdmitted
 					if preferredUsable && !affinityHardLimited && !affinityBreakerOpen {
 						if routing == "auto" {
 							userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)

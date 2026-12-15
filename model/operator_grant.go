@@ -40,6 +40,12 @@ import (
 // apply leaves a failed row rather than a phantom credit. Returns the delta
 // actually applied.
 func AdjustQuotaByOperator(userId int, mode string, value int) (int, error) {
+	return AdjustQuotaByOperatorAs(0, userId, mode, value)
+}
+
+// AdjustQuotaByOperatorAs is AdjustQuotaByOperator naming the operator, for
+// the shadow balance ledger (unifyapi_balance_ledger.go).
+func AdjustQuotaByOperatorAs(actorId int, userId int, mode string, value int) (int, error) {
 	var delta int
 	switch mode {
 	case "add":
@@ -68,13 +74,17 @@ func AdjustQuotaByOperator(userId int, mode string, value int) (int, error) {
 		return 0, err
 	}
 	var applied error
+	// The ledger delta is the change the balance write itself made: for an
+	// override, from the value read under lock in the writing transaction,
+	// not the delta computed above for the top_ups row.
+	meta := LedgerFor(LedgerReasonAdminAdjust, "top_up", entry.TradeNo).By(actorId)
 	switch mode {
 	case "add":
-		applied = IncreaseUserQuota(userId, value, true)
+		applied = IncreaseUserQuotaFor(meta, userId, value, true)
 	case "subtract":
-		applied = DecreaseUserQuota(userId, value, true)
+		applied = DecreaseUserQuotaFor(meta, userId, value, true)
 	case "override":
-		applied = SetUserQuota(userId, value)
+		applied = SetUserQuotaFor(meta, userId, value)
 	}
 	status := common.TopUpStatusSuccess
 	if applied != nil {

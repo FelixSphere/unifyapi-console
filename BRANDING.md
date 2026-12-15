@@ -576,7 +576,8 @@ to say what the client received.
 every request refused after `TokenAuth` accepted its key, has exactly one row
 whose `other.sla.final` is `true`: the consume row on success, the last
 attempt's error row on failure, or a refusal row. Its keys are `final`,
-`status` (HTTP status sent to the client), `stream_error` (a stream that
+`status` (HTTP status sent to the client; 499 when the caller had closed the
+connection before the answer, which then reached nobody), `stream_error` (a stream that
 failed after its 200; `status` stays 200), `attempts`, `channels`, `switched`,
 `upstream_status`, `upstream_kind` (`ok`, `http_error`, `bad_response`,
 `timeout`, `connect_error`, `tls_error`, `client_gone`, `not_sent`),
@@ -707,3 +708,499 @@ streamed. Usage is now read from `response.incomplete` too. `response.failed`
 and `response.cancelled` stay unbilled, and images from an incomplete
 response stay unbilled, as before. Touch point, marked `UNIFYAPI-FORK`:
 `relay/channel/openai/relay_responses.go`.
+
+### Upstream health page and alerts (unreleased)
+
+A root-only page, **Upstream Health** (`/upstream-health`), shows traffic,
+reliability and latency per upstream channel, and
+`GET /api/upstream-health/alerts` serves the firing alerts for an external
+alerter. `perf_metrics` has no channel dimension, and reading `logs` on every
+page load is not affordable on the production host, so a rollup is kept:
+`channel_health_buckets`, one row per channel per minute with traffic
+(attempts, successes, failed attempts by class, attempts retried away, tokens,
+and 11-bucket histograms of time to upstream headers and of total time for
+successful requests). The master node folds new `logs` rows (types 2 and 5)
+into it once a minute from an id cursor stored in the options row
+`UpstreamHealthLogCursor`, written in the same transaction as the buckets;
+first start backfills at most 7 days; rows younger than 15 s wait for the next
+tick; the tick is skipped at 70% host CPU; buckets older than 30 days are
+deleted hourly. `UPSTREAM_HEALTH_AGGREGATOR=off` stops it. Not run against a
+ClickHouse log store. Every attempt leaves its own row with its own
+`channel_id`, so a failed attempt is charged to the channel that failed it.
+
+Alert rules are the options row `UpstreamHealthAlertRules` (JSON; missing
+fields keep their defaults, a bad value is refused on save):
+`error_rate` (>= 20% of >= 20 attempts in 5 min, upstream 4xx other than
+401/402 excluded), `slow_ttfb` (p95 >= 30 s over >= 20 attempts in 10 min),
+`no_success` (attempts in the last 60 min, >= 1 attempt and no success in the
+last 10 min) and `auto_disabled`.
+
+New files: `model/unifyapi_channel_health.go`,
+`model/unifyapi_channel_health_rules.go`,
+`service/unifyapi_upstream_health.go`,
+`service/unifyapi_upstream_health_report.go`,
+`controller/unifyapi_upstream_health.go`, `web/src/features/upstream-health/`,
+`web/src/routes/_authenticated/upstream-health/`. Touch points in upstream
+files, all marked `UNIFYAPI-FORK`: `main.go` (migration, start),
+`router/api-router.go` (routes, RootAuth), `model/option.go` (save-time check
+of the rules), `web/src/hooks/use-sidebar-data.ts` (sidebar entry,
+`SUPER_ADMIN`); `web/src/routeTree.gen.ts` is regenerated.
+
+### Contract SLA monitor (unreleased)
+
+A customer contract's Appendix 2 sets availability per model type per
+calendar month: per five-minute window, failed / valid requests (deemed 0
+under 5 valid requests); availability = 1 - sum of window rates / (12 x 24 x
+days); commitment 99.5%. Main contract 3.3 counts our upstreams' failures
+except a global outage published on the upstream's status page.
+
+- **Rollup.** `sla_contract_buckets`, one row per pricing group x
+  customer-facing model x five-minute window x channel, one counter per
+  class. The master node folds new `logs` rows (types 2 and 5) into it once
+  a minute from the cursor option `SLAContractLogCursor`, written in the same
+  transaction; first start backfills from the start of the current UTC month
+  less a day; rows younger than 15 s wait; skipped at 70% host CPU; windows
+  older than 400 days are deleted daily. `SLA_CONTRACT_AGGREGATOR=off` stops
+  it. Not run against a ClickHouse log store. A row counts only if it is a
+  customer relay row: a pricing group, an API key (channel tests and the
+  playground have none), and `other.sla` with `final` or `aggregate` (a
+  counter row stands for `count` requests). Rows without `other.sla` are
+  counted as `untracked`. Refusal counter rows with no group (the 503s sent
+  before the key is read, and the counter's overflow) are kept under the
+  empty group and model when their class is a failure, and shown in the
+  overview as unattributed platform refusals per window; no customer's
+  figure reads them.
+- **Classification** is `service.ClassifySLAContractRow`, one table
+  (`SLAContractClasses`, served with the API). Where the rows cannot settle
+  a question the request counts as failed: our figure must be at least as
+  strict as the one the customer can compute from the same rows. `ok`;
+  failed `failed_upstream_error` (upstream 5xx, timeout, connection, TLS,
+  unusable answer, including one that arrived after the caller left),
+  `failed_upstream_refused` (supplier 401/402/404/429, a 403 without a
+  content-filter signature, any other upstream 4xx but 400/413/422),
+  `failed_stream_broken`, `failed_no_channel`, `failed_platform` (overload,
+  our channel limit, internal error, panic, any refusal of ours no rule
+  recognises), `user_rate_limit` (our per-user limits are set by us, not by
+  the user, so exclusion 5 does not apply until the operator records
+  otherwise); not valid `invalid_auth`, `invalid_balance`, `invalid_request`
+  (400/413/422); excluded `content_filter` (our word filter, or an upstream
+  403 carrying one of `service.SLAContentFilterSignatures`), `burst`
+  (surge protection shed), `maintenance` (valid, not failed); neither
+  `client_closed` (sla.status 499, or a pre-499 row with upstream_kind
+  client_gone, or a caller who left mid-stream, when the upstream itself
+  had not failed).
+- **Operator-kept exclusions**, options validated on save:
+  `SLAContractExclusionWindows` (`[{start, end, kind: maintenance |
+  customer_attack | burst, reason, groups?, models?}]`) and
+  `SLAContractUpstreamOutages` (`[{vendor?, channel_ids?, models?, start,
+  end, source}]`, vendor as `service.ModelTokenVendor` names it). Applied only
+  to five-minute windows that lie entirely inside the span (a partly covered
+  window keeps its failures); they move failures out of "failed" and keep
+  the requests valid. An outage excuses only upstream 5xx, unusable answers
+  and broken streams, never a refusal of our account there, "no channel" or
+  a failure of our own.
+  `SLAContractUTCOffsetMinutes` (default 480: UTC+8, Malaysia, contract
+  jurisdiction) sets the calendar.
+- **Arithmetic** is exact (`math/big.Rat`); shown values are rounded to 6
+  decimals (9 for the sum of rates), halves away from zero.
+- **API**, RootAuth: `GET /api/sla/contract?group=&month=YYYY-MM[&model=]`
+  (operator view, failure windows with reasons), `GET
+  /api/sla/contract/report?group=&month=[&format=json|csv]` (customer report:
+  model names the customer called, counts, windows and excluded periods by
+  reason only, never a channel, upstream, vendor or status-page URL), `GET
+  /api/sla/contract/overview[?month=]` (every group x model, to date).
+- **Daily check**: system task `sla_contract_monitor` (option
+  `SLAContractMonitorEnabled`, default on): month to date below 99.8% is a
+  warning, below 99.5% critical, and a warning per model for windows of the
+  last day with at least 5 valid requests above 5%; on the first of a month
+  the month just ended is checked too. A warning also fires when the rollup
+  is behind, measured as log rows past its cursor (more than 100 000) or no
+  completed tick for an hour, never by the age of the last row; the task
+  result's `rollup_check` says ok, behind, pending, or skipped and why (not
+  the master node, aggregator off). Findings have the reconcile alerts'
+  shape and go where they go: `logger.LogWarn` ("SLA <severity> [...]") and
+  the task row's result.
+- **Page**: a "Contract SLA, month to date" card on Upstream Health.
+
+New files: `model/unifyapi_sla_contract.go`,
+`model/unifyapi_sla_contract_exclusions.go`,
+`service/unifyapi_sla_contract.go`,
+`service/unifyapi_sla_contract_aggregator.go`,
+`service/unifyapi_sla_contract_report.go`,
+`controller/unifyapi_sla_contract.go`, `router/unifyapi_sla_contract.go`,
+`web/src/features/upstream-health/components/contract-sla.tsx`. Touch points
+in upstream files, all marked `UNIFYAPI-FORK`: `main.go` (migration, start),
+`router/api-router.go` (routes), `model/option.go` (save-time checks),
+`model/system_task.go` (task type), `controller/system_task_handlers.go`
+(registration), and in `web/` `features/upstream-health/index.tsx`,
+`api.ts` and the seven locale files.
+
+### Vendor-scoped API keys (unreleased)
+
+Operator decision 2026-12-11: every API key a customer creates is bound to one
+model vendor ("GLM key") and may call only that vendor's models; the customer
+picks the vendor when creating the key and sees their own discount for it.
+Billing is unchanged. The one exception is the group named by
+`service.TokenVendorExemptGroup` (`UnifyAI`, our own staff and automation),
+and admin or root logins in any group (production's root is in `Vip User`),
+may still create an all-models key; `service.MayCreateAllModelsKey` is the
+one predicate.
+
+- `tokens.vendor` (varchar(64), default `''`) is added by AutoMigrate. A key
+  with no vendor (every key made before this, and UnifyAI's all-models keys)
+  keeps calling every model; migrating old keys is a separate operator step.
+- A model's vendor is derived on every request, never stored:
+  `service.ModelTokenVendor` puts names containing `mythos` or `-cvp` in their
+  own vendor, **Anthropic CVP**, then uses the catalogue `Vendor`, then the
+  model family prefix. A model none of these place is callable by no vendor
+  key.
+- `GET /api/user/self/vendors` lists the vendors whose models the login's group
+  can route (enabled abilities, priced models) with the discount per vendor:
+  `GroupModelDiscount[group][model]` when set, else the group ratio, as one
+  ratio plus the models that differ. A vendor nobody in the group can route is
+  not listed, which is what keeps Anthropic CVP private.
+  `TestVendorBadgeEqualsTheLoggedGroupRatio` pins the badge to the
+  `group_ratio` the usage log records.
+
+Each vendor's models come newest first (`service/unifyapi_model_recency.go`):
+the order is read from the model name's version, because the catalogue
+carries no release dates and the newest models are the ones models.dev does
+not list yet. In the drawer each vendor is a card: its mark from the
+`@lobehub/icons` set the console already ships
+(`unifyapi-vendor-icon.tsx`), the customer's price for it as the headline,
+and the three newest models as chips with the rest behind "+N more".
+
+New files: `service/unifyapi_token_vendor.go`,
+`controller/unifyapi_token_vendor.go`, and in `web/`
+`features/keys/lib/unifyapi-vendors.ts` and
+`features/keys/components/unifyapi-vendor-picker.tsx`. Touch points in
+upstream files, all marked `UNIFYAPI-FORK`: `model/token.go` (column, Update),
+`constant/context_key.go`, `middleware/auth.go` (context),
+`middleware/distributor.go` (the 403 naming the key's vendor),
+`relay/relay_task.go` (a video remix names no model, so the stored task's
+model is checked against the key's vendor),
+`controller/model.go` (`/v1/models` lists the key's vendor only),
+`controller/token.go` (create requires a routable vendor outside UnifyAI;
+update keeps the vendor when none is sent and refuses clearing it outside
+UnifyAI), `model/log.go` (`other.token_vendor`), `router/api-router.go`,
+`i18n/` (three messages), and in `web/` the key drawer (vendor picker; the
+group picker shows only for admins or when there is a choice), key list
+(vendor column), `api.ts`, `types.ts`, `lib/api-key-form.ts`, the usage-log
+token cell and all seven locale files.
+
+### Channel settings per model (unreleased)
+
+Operator decision 2026-12-11: channels are merged into one per customer x
+supplier x model vendor ("Kingdee · Flatkey · Anthropic" holds every Claude
+model). Three per-channel settings can now be scoped to one model. A channel
+that uses none of them behaves exactly as before; the tests run the old and
+new paths on the same inputs.
+
+- **Rate limits.** `channels.settings.model_rate_limits`, e.g.
+  `{"model_rate_limits":{"claude-opus-4-1":{"rpm":60,"tpm":2000000}}}`, keyed
+  by the model name the client asks for (the name abilities store and
+  selection routes by, not the `model_mapping` target). A model with an entry
+  is counted in its own window (`chLimitModel:<rpm|tpm>:<channel>:<model>:<minute>`)
+  and limited by it alone; other models share `rate_limit_rpm`/`rate_limit_tpm`
+  and the channel's `chLimit:` keys as before. A dimension an entry leaves out
+  or sets to 0 inherits the channel's `rate_limit_rpm`/`rate_limit_tpm` for
+  that dimension, counted in the model's own window; it is unlimited only when
+  the channel sets none either (`{"tpm":500}` on a channel with RPM 30 means
+  30 RPM and 500 TPM for that model alone). An entry with both numbers 0 is
+  ignored. The model name is fixed at a request's first attempt: a retry that
+  the relay renames (`-nothinking`, `-openai-compact`) is still checked and
+  counted in the first name's window. `hard_rate_limit` applies to entries as well, even on a channel
+  with no channel-wide limit. The per-user allowance (`user_rate_limit`) stays
+  channel-wide. Code: `model/unifyapi_channel_model_rate_limit.go`.
+- **Upstream cost.** The `ChannelCostRatio` option accepts `"<channelId>:<model>"`
+  next to `"<channelId>"`, e.g. `{"412":0.7,"412:claude-opus-4-1":0.6}`; the
+  model key wins for that model (the logged model name, which is the
+  requested one; a name logged as `<model>-nothinking` falls back to the
+  `<model>` key). Reconcile, statements and alerts resolve it through
+  `ratio_setting.GetChannelModelCostRatio`. The credit-pool drawdown does
+  not: a supplier credit lot's rate is written under the channel key
+  (`model/credit_lot.go`), so reservation and settlement read the channel's
+  own ratio only. Customer
+  billing still never reads it. Saving the upstream cost screen keeps model
+  keys it does not show; remove one by writing the option.
+- **Overrides.** `param_override` operations already take
+  `conditions`. Scope an operation to one model with
+  `{"path":"original_model","mode":"full","value":"<model>"}`. Use
+  `original_model`, not `model`: a condition path is read from the request
+  body first, and the body's `model` is the mapped name (or absent on
+  Gemini). `original_model` and the other server-derived keys are never read
+  from the body (see "Merge safety" below). Headers are scoped the same way with a `set_header` operation; the
+  plain `header_override` field has no conditions. Pinned by
+  `relay/common/unifyapi_model_scoped_override_test.go`.
+- **Vendor icon.** The admin channel list shows the models' vendor icon
+  (`service.ChannelModelVendor`, built on `service.ModelTokenVendor`); "mixed"
+  and unknown fall back to the API type's icon. `model.Channel.ModelVendor`
+  is `gorm:"-"`, filled by the list endpoints only.
+
+Touch points in upstream files, all marked `UNIFYAPI-FORK`:
+`model/channel_rate_limit.go` (refresh probes model windows),
+`model/channel_cache.go` and `model/unifyapi_channel_failover.go` (drops judged
+per model), `model/log.go` (tokens counted under the requested model),
+`model/channel.go` (`ModelVendor`), `service/channel_select.go`,
+`service/unifyapi_channel_admission.go`, `middleware/distributor.go` (admission
+per model), `relaykit/dto/channel_settings.go`,
+`setting/ratio_setting/unifyapi_channel_cost.go`, `service/statement.go`,
+`controller/reconcile.go`, `controller/channel.go`,
+`controller/channel_authz.go` (`model_vendor` is read-only), and in `web/`
+`features/channels/types.ts`, `lib/channel-utils.ts`,
+`components/channels-columns.tsx` and all seven locale files (one string).
+No schema change.
+
+### Channel cost, sell price and margin (unreleased)
+
+Operator request 2026-12-12: on the admin channel list, per channel (one per
+customer x supplier x model vendor), what we pay the supplier, what the
+customer pays and the margin, all as fractions of the official list price,
+so a channel or model that loses money or makes nothing stands out. Read
+only: billing and routing are untouched.
+
+- **Cost** is `ChannelCostRatio`, resolved by
+  `ratio_setting.LookupChannelModelCost`, the same keys and order as
+  `GetChannelModelCostRatio` (`TestChannelCostLookupAgreesWithReconcile`),
+  except that nothing registered is reported as "Not registered", never as
+  the 1.0 reconcile assumes.
+- **Sell** per group the abilities rows route for is
+  `service.CustomerListFraction`: `GroupModelDiscount[group][model]` when
+  set (it replaces everything), else `CustomerGroupRatio` (GroupGroupRatio,
+  then GroupRatio; the vendor-key badge's helper) times the global
+  `ModelDiscount`. `TestChannelMarginSellEqualsWhatBillingCharges` pins it
+  to `ModelPriceHelper`. The customer is taken to be a login in the routing
+  group itself. Rows of a group no longer in Group Pricing are left out.
+- **Margin** is sell - cost in exact decimals (`shopspring/decimal`,
+  already a dependency), rounded to 6 places only when served; `margin_pct`
+  is margin / sell. A row is a loss below 0 and zero margin below 0.005.
+  Models disabled on their own (#339) are listed but left out of the
+  summary.
+- **API**, RootAuth (cost is internal; the channel list stays AdminAuth and
+  does not carry it): `GET /api/channel/margins?ids=1,2,...` (at most 1000)
+  returns per channel a summary (cost and sell ranges, worst margin, loss,
+  zero, unregistered and disabled row counts, status) and the per model x
+  group rows. Each row says whether it is first tier (the highest enabled
+  priority of its group x model, judged against every channel, so the route
+  that carries the traffic); the summary counts first-tier rows at a loss, at
+  zero or with no registered cost. `GET /api/channel/?margin=problem` lists
+  only channels with a loss or zero row, `?margin=first_tier` only those with
+  a first-tier problem; root only, anyone else's request ignores both.
+- **Page**: root-only "Supplier cost", "Sell price" and "Margin" columns in
+  list and card mode, the breakdown on hover or click (each row marked
+  Primary or Fallback), and two filters: "Primary route losses only" and
+  "All losses, fallbacks included". Same PR, same page: the type column is now "Vendor /
+  Interface" (the models' vendor, the API protocol under it, so a Kimi
+  channel on the OpenAI protocol no longer reads "OpenAI"); the remark is one
+  faint truncated line with the full text on hover; the "Sub2API Accounts"
+  button shows only while an enabled channel is of the Sub2API type or has
+  its base URL on the Sub2API host.
+- **Tag Mode** (same PR, after review on production data): a tag row shows
+  the cost and sell ranges across its channels, the worst margin and how
+  many channels have a loss, a zero margin or an unregistered cost. Its
+  priority is read-only ("mixed" when the channels differ): a tag is all of
+  one customer's suppliers, and one tag-wide priority erased their order.
+  Edit Tag and Batch Edit send models only when they were changed (the field
+  is prefilled with one channel's models, and every save used to write them
+  to the whole tag), and a save that writes models or groups asks first,
+  naming the number of channels from `GET /api/channel/tag/count`
+  (ChannelRead).
+- **Daily check**: system task `channel_margin_monitor` (option
+  `ChannelMarginMonitorEnabled`, default on, read from the options row; it
+  has no settings screen). For every group x model it takes the routes that
+  can carry it (abilities row enabled, model not disabled on its own) and
+  checks the highest priority tier: cost >= sell or no registered cost is a
+  warning. Lower tiers only carry traffic after the first fails and are
+  expected to cost more, so their findings are listed as `info` and not
+  counted. Findings have the reconcile alerts' shape and go where they go:
+  `logger.LogWarn` ("channel margin warning [...]") and the task row's
+  result.
+
+New files: `service/unifyapi_channel_margin.go`,
+`model/unifyapi_channel_margin.go`, `controller/unifyapi_channel_margin.go`,
+`controller/unifyapi_channel_tag_count.go`,
+`web/src/features/channels/components/dialogs/tag-overwrite-confirm.tsx`,
+and in `web/` `features/channels/lib/channel-margin.ts`,
+`components/channel-margin-cells.tsx`, `components/channel-margin-context.ts`.
+Touch points in upstream files, all marked `UNIFYAPI-FORK`:
+`controller/channel.go` (`margin` filter, Sub2API condition),
+`controller/sub2api.go`, `controller/system_task_handlers.go`,
+`model/system_task.go`, `router/api-router.go`, `router/channel-router.go`,
+`setting/ratio_setting/unifyapi_channel_cost.go`, and in `web/`
+`features/channels/api.ts`, `types.ts`, `lib/channel-utils.ts`,
+`components/channels-columns.tsx`, `channels-table.tsx`, `channel-card.tsx`,
+`dialogs/edit-tag-dialog.tsx`, `dialogs/tag-batch-edit-dialog.tsx` and all
+seven locale files. No schema change.
+
+### Wallet moves and the cached wallet (unreleased)
+
+The Redis user hash carries `tenant_id`, and `ResolveBillingEntity` read it.
+A login moved into a wallet kept its cached `tenant_id = 0` until the hash
+expired (or longer, when a request that had read the row before the move
+wrote it back), and in that window `IncreaseUserQuota` / `DecreaseUserQuota`
+settled and refunded on the login's own `users.quota` while the reservation,
+resolved from the database, came out of the wallet.
+`model/unifyapi_wallet_move_cache.go`: the two balance writers resolve the
+wallet from the database (`resolveBillingEntityForWrite`), and reuse it for
+the write instead of resolving it twice; the batch flush sends a delta queued
+before a move into the wallet the login is in at flush time. Every wallet move
+(`JoinCustomerPoolTx`, `EnsureTenantForUserTx`, `AddUserToTenant`, a login
+leaving a shared wallet) advances the login's AuthVersion in the database in
+its own transaction and writes nothing to Redis before the commit, so a move
+in flight or rolled back never refuses or slows the login. After the commit it
+publishes the version as the cache floor and drops the hash, best effort: a
+Redis failure is logged and counted and the move stands. A request that read
+the row before the commit is refused its cache fill and reads the row again
+(`GetUserCache`). A logged-in login that joins a customer through
+`POST /api/partnership/:code/connect` keeps its current session with a rotated
+token (`auth` in the response); its other sessions end, as after any security
+change. `CreateTenantWithTx` retries a slug collision under a savepoint, and
+the pool backfill moves each member under a savepoint and each customer in its
+own transaction, so on PostgreSQL a failed statement no longer poisons the
+rest of the transaction, and one customer's failure is reported without
+stopping the others. Existing balances are not
+touched. Touch points, all marked `UNIFYAPI-FORK`: `model/user.go`,
+`model/customer_pool.go`, `model/tenant.go`, `model/customer_wallet.go`,
+`model/customer_pool_migration.go`, `model/partnership_program.go`,
+`model/billing_entity.go`, `model/user_cache.go`,
+`controller/partnership_program.go`.
+
+### Merge safety: model-level auto-disable, unspoofable override context (unreleased)
+
+Two behaviours that were harmless while each channel had one model, fixed
+before the merge above. A channel that serves one model, a multi-key channel,
+and a channel with nothing disabled are unaffected by both.
+
+- **Auto-disable per model.** When `ShouldDisableChannel` (unchanged) says yes
+  on a single-key channel that serves more than one model, the error is
+  classified in one place, `service/unifyapi_channel_disable_scope.go`.
+  Channel-level, as before: channel errors, status 401/402 and every other
+  configured code except 403/404, and every configured keyword except the two
+  below (credit balance, organization disabled, exceeded quota, invalid
+  security token, account not authorized, BALANCE_EXHAUSTED, and any added
+  later). Model-level: "Permission denied", "Operation not allowed", and
+  403/404 when they are configured disable codes, provided nothing
+  channel-level is also present. A multi-key channel keeps upstream's per-key
+  disabling whatever the error.
+  - Stored in its own table, `channel_model_disables` (channel, model,
+    reason, disabled_at, expires_at), not in `other_info`, so no whole-row
+    channel save or PATCH can overwrite or resurrect a record; every write is
+    a single-row insert or a conditional delete. The abilities rows of that
+    channel x model are disabled in every group; re-enabling the channel (by
+    status or tag) and rebuilding its abilities keep them disabled.
+  - Every record expires, by default after 30 minutes (option
+    `ChannelModelDisableMinutes`). The cache stops honouring it at its next
+    rebuild and a master-node sweeper deletes it and re-enables the abilities
+    once a minute; real traffic or the next test then decides again, and a
+    repeat error disables it again. Models the channel test cannot exercise
+    (video, task, some image/rerank) rely on this.
+  - A second model disabled on the same channel within 10 minutes (option
+    `ChannelModelDisableEscalateMinutes`) is treated as key-level: the channel
+    is disabled exactly as upstream would and the model records are cleared.
+  - The scheduled channel test re-tests each disabled model under
+    `AutomaticEnableChannelEnabled` (reusing the result of the model it has
+    just tested) and re-enables it early on success. Its summary counts a
+    disable only when the channel itself was disabled. An operator's
+    single-channel test of the model, or the re-enable action, clears it too.
+  - Editing a channel's model list drops records of removed models.
+  - Shown in the admin channel list (a warning badge on the Models column)
+    and in the channel editor, with reason, expiry and a Re-enable button
+    (`POST /api/channel/:id/models/enable`); the list and detail endpoints
+    return them as `auto_disabled_models` (read-only, never stored on the
+    channel). Disable/enable notifications are limited to one per hour per
+    channel x model x kind.
+  Code: `model/unifyapi_channel_model_disable.go`,
+  `service/unifyapi_channel_disable_scope.go`,
+  `controller/unifyapi_channel_model_retest.go`,
+  `setting/operation_setting/unifyapi_channel_model_disable.go`,
+  `web/src/features/channels/components/auto-disabled-models.tsx`.
+- **Override context keys.** A request-level condition (an operation's own
+  `conditions`) whose path starts with a key that `BuildParamOverrideContext`
+  fills (`original_model`, `upstream_model`, `request_path`,
+  `request_headers`, `header_override`, `retry_index`, `is_retry`, `retry`,
+  `last_error*`, `is_channel_test`) is read from that context only; upstream
+  read the body first, so a client could send its own `original_model` and
+  choose whether a per-model override applied. `model` is a body field and
+  still reads the body first. `prune_objects` conditions are read against
+  each nested object and keep their old meaning. Code:
+  `relay/common/unifyapi_override_context_keys.go`.
+
+Touch points in upstream files, all marked `UNIFYAPI-FORK`:
+`controller/relay.go` (`processChannelError`), `controller/channel-test.go`
+(scheduled re-test and count, operator test), `controller/channel.go` (list
+and detail fill), `controller/channel_authz.go` (`auto_disabled_models` is
+read-only), `router/channel-router.go`, `model/ability.go` (abilities rebuilt
+and re-enabled keep a disabled model off; removed models' records dropped),
+`model/channel_cache.go` (rebuild skips unexpired records), `model/channel.go`
+(`AutoDisabledModels`), `model/main.go` (migration), `model/option.go` (two
+options), `main.go` (sweeper), `relay/common/override.go`
+(`checkConditionsScoped`), and in `web/` `features/channels/{api,types}.ts`,
+`components/channels-columns.tsx`, `components/drawers/channel-mutate-drawer.tsx`,
+`features/system-settings/{types.ts,models/index.tsx,models/section-registry.tsx,models/routing-reliability-section.tsx}`,
+`features/models/components/drawers/model-mutate-drawer.tsx` and all seven
+locale files. One new table.
+
+### Shadow balance ledger (unreleased, off)
+
+Operator requirement 2026-12-11: balances, statements and reconciliation must
+be exact to the cent. Step 1 is an append-only table, `balance_ledger`, with
+one row for every change to a balance column: `users.quota`, `tenants.quota`
+and `tenant_credit_grants.remaining_quota`. A row carries the account (kind and
+id), a signed int64 delta in quota units, a reason, a reference (request id,
+top-up trade number, redemption id, hold id ...), the operator's id for admin
+edits, and the balance after the change where the writer already knows it.
+
+It is a SHADOW: the balance columns stay the source of truth, nothing reads
+the ledger to decide a charge, and a ledger insert that fails is counted and
+logged while the customer's write goes ahead (a PostgreSQL insert runs under a
+SAVEPOINT for that reason). The switch is the options row
+`BalanceLedgerEnabled`, `false` by default; off, no row is written and every
+balance write runs the statement it always ran. On, a balance write made
+outside a transaction (the relay's reserve and settle) gets one of its own so
+the balance and its row commit together; batched user deltas
+(`BATCH_UPDATE_ENABLED`) carry their rows in memory beside the delta and write
+both in one transaction at the flush; when the flush sends a login's delta to
+the wallet it has since joined (see "Wallet moves and the cached wallet"),
+the rows go to that wallet with it.
+Every ledger-only statement inside a customer's transaction (the insert, and
+the before-value `SELECT ... FOR UPDATE` of an absolute write or a hard
+delete) runs under `SAVEPOINT balance_ledger` on PostgreSQL and MySQL, so its
+failure is rolled back alone; SQLite needs none.
+
+The `balance_ledger` system task (hourly wake, master only) writes one
+`opening` row per account the first time it runs after the switch goes on,
+waiting `max(3 x SYNC_FREQUENCY, 2 min)` so every node sees the switch first;
+any node that sees the switch off -- through the admin API or the options
+row edited in the database, which every node re-reads each sync -- marks the
+bookkeeping (options row `BalanceLedgerState`) dirty, and the next run starts
+a new epoch with a new opening. The task only ever changes that row by
+compare-and-set, so a run that started before the mark cannot erase it.
+After that it checks every
+account at least daily: balance = base.balance_after + the deltas after it,
+where the base is the latest opening or `checkpoint` row; a difference is
+confirmed at a consistent moment (the balance row's lock is held only for
+two index lookups; the long sum runs unlocked) before it is reported, and logged as
+`RECONCILE critical [balance_ledger/<kind>:<id>] ledger-mismatch`. A GORM
+update of a balance column that no ledgered path made is counted and logged
+with its caller. Root API: `GET /api/balance-ledger/status`, `/mismatches`,
+`/entries?account_kind=&account_id=`, `POST /api/balance-ledger/check`.
+
+New files: `model/unifyapi_balance_ledger.go`,
+`model/unifyapi_balance_ledger_check.go`,
+`controller/unifyapi_balance_ledger.go`. Touch points in upstream files, all
+marked `UNIFYAPI-FORK`: `main.go` (migration), `model/main.go` (callbacks, registered in `InitDB` before any goroutine starts), `model/option.go`
+(the switch), `model/user.go` (`IncreaseUserQuotaFor` /
+`DecreaseUserQuotaFor`, the direct and batched writes, invite reward save,
+affiliate transfer, hard delete), `model/utils.go` (batch flush),
+`model/topup.go`, `model/checkin.go`, `model/redemption.go`,
+`model/subscription.go`, `controller/midjourney.go` (task refund),
+`controller/topup.go` (epay),
+`controller/user.go` (operator named), `controller/system_task_handlers.go`,
+`router/api-router.go`, `service/quota.go`, `service/billing_session.go`,
+`service/funding_source.go`, `service/task_billing.go`; and in fork files
+`model/billing_entity.go`, `model/tenant.go`, `model/customer_pool.go`,
+`model/customer_pool_migration.go`, `model/customer_wallet.go`,
+`model/partnership_program.go`, `model/builder_integration.go`,
+`model/credit_pool.go`, `model/credit_share_payout.go`,
+`model/compute_hold.go`, `model/settlement_outbox.go`,
+`model/binance_pay.go`, `model/operator_grant.go`.

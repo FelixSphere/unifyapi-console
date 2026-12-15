@@ -441,7 +441,9 @@ func ConnectBuilderIdentityWithProgram(subject, email string, selector BuilderPr
 				if err := user.prepareForInsert(tx); err != nil {
 					return err
 				}
-				if err := tx.Create(&user).Error; err != nil {
+				// UNIFYAPI-FORK: shadow balance ledger.
+				ltx := WithLedger(tx, LedgerFor(LedgerReasonSignupCredit, "builder_program", offer.Program.Id))
+				if err := ltx.Create(&user).Error; err != nil {
 					return err
 				}
 				if teamTenantId == 0 {
@@ -451,10 +453,12 @@ func ConnectBuilderIdentityWithProgram(subject, email string, selector BuilderPr
 					}
 				} else {
 					if common.QuotaForNewUser > 0 {
-						if err := tx.Model(&Tenant{}).Where("id = ?", teamTenantId).
-							Update("quota", gorm.Expr("quota + ?", common.QuotaForNewUser)).Error; err != nil {
+						credited := ltx.Model(&Tenant{}).Where("id = ?", teamTenantId).
+							Update("quota", gorm.Expr("quota + ?", common.QuotaForNewUser))
+						if err := credited.Error; err != nil {
 							return err
 						}
+						recordBillingEntityChange(ltx, BillingEntity{UserId: user.Id, TenantId: teamTenantId}, int64(common.QuotaForNewUser), credited.RowsAffected, nil)
 					}
 					if err := claimTeamTenantOwner(tx, teamTenantId, user.Id); err != nil {
 						return err
@@ -638,7 +642,7 @@ func ClaimBuilderTeamGrantWithProgram(subject string, selector BuilderProgramSel
 		if result.RowsAffected != 1 {
 			return ErrBuilderUnavailable
 		}
-		if _, err := IncreaseUserQuotaWithTx(tx, link.UserId, quota); err != nil {
+		if _, err := IncreaseUserQuotaWithTx(WithLedger(tx, LedgerFor(LedgerReasonBuilderGrant, "builder_program", link.ProgramId)), link.UserId, quota); err != nil { // UNIFYAPI-FORK: ledger reason
 			return err
 		}
 		if err := tx.Model(&enrollment).Update("granted_quota", quota).Error; err != nil {

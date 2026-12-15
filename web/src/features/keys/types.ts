@@ -46,6 +46,9 @@ export const apiKeySchema = z.object({
   model_limits_enabled: z.boolean(),
   model_limits: z.string().nullish().default(''),
   allow_ips: z.string().nullish().default(''),
+  // UNIFYAPI-FORK: the model vendor the key is bound to; empty for a key
+  // that calls every model.
+  vendor: z.string().nullish(),
 })
 
 export type ApiKey = z.infer<typeof apiKeySchema>
@@ -94,6 +97,26 @@ export interface ApiKeyFormData {
   group: string
   auto_groups: string[]
   cross_group_retry: boolean
+  // UNIFYAPI-FORK: omitted on an update that leaves the vendor as it is.
+  vendor?: string
+}
+
+// UNIFYAPI-FORK: GET /api/user/self/vendors
+export interface TokenVendorDiscount {
+  ratio: number
+  exceptions?: Array<{ model: string; ratio: number }>
+}
+
+export interface TokenVendorOffer {
+  id: string
+  name: string
+  models: string[]
+  discount: TokenVendorDiscount
+}
+
+export interface TokenVendorList {
+  vendors: TokenVendorOffer[]
+  all_models_allowed: boolean
 }
 
 export interface TokenAutoGroupsConfig {

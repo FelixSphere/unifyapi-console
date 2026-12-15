@@ -502,7 +502,10 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 	// window. Here rather than earlier because completion length is only known
 	// once the upstream has answered -- so a channel can overshoot by at most
 	// one request, which is inherent to token limiting, not a gap.
-	RecordChannelTokens(c, params.ChannelId, params.PromptTokens+params.CompletionTokens)
+	// UNIFYAPI-FORK: in the model's own window when the channel limits it
+	// per model (unifyapi_channel_model_rate_limit.go), keyed by the name the
+	// client asked for, which is the name selection routed by.
+	RecordChannelModelTokens(c, params.ChannelId, channelLimitModelName(c, params.ModelName), params.PromptTokens+params.CompletionTokens)
 	// UNIFYAPI-FORK: and against the surge window of a group that is watched
 	// by tokens. A no-op for every other request.
 	common.RecordSurgeTokens(c, params.PromptTokens+params.CompletionTokens)
@@ -545,6 +548,14 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 			}
 		}
 		params.Group = customerGroup
+	}
+	// UNIFYAPI-FORK: which vendor the key was for, shown to the customer next
+	// to the key name in their usage log.
+	if tokenVendor := common.GetContextKeyString(c, constant.ContextKeyTokenVendor); tokenVendor != "" {
+		if params.Other == nil {
+			params.Other = map[string]interface{}{}
+		}
+		params.Other["token_vendor"] = tokenVendor
 	}
 	logger.LogInfo(c, fmt.Sprintf("record consume log: userId=%d, params=%s", userId, common.GetJsonString(params)))
 	username := c.GetString("username")

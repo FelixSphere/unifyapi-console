@@ -121,6 +121,9 @@ func main() {
 	// UNIFYAPI-FORK: replay settlements the database refused after the
 	// response was served; see model/settlement_outbox.go.
 	model.StartSettlementOutboxWorker()
+	// UNIFYAPI-FORK: models disabled alone on a channel route again at their
+	// expiry; see model/unifyapi_channel_model_disable.go.
+	model.StartChannelModelDisableSweeper()
 	// UNIFYAPI-FORK: pull the load balancer's own logs into the platform log.
 	// No-op unless ALB_LOG_BUCKET is set; see service/alb_log_ingest.go.
 	service.StartALBLogIngest()
@@ -141,6 +144,25 @@ func main() {
 	}
 	if err := model.MigrateAdminEmail(); err != nil {
 		common.SysError("admin email: migrate failed: " + err.Error())
+	}
+	// UNIFYAPI-FORK: shadow balance ledger; the table exists everywhere, and
+	// nothing is written until the BalanceLedgerEnabled option is on.
+	if err := model.MigrateBalanceLedger(); err != nil {
+		common.SysError("balance ledger: migrate failed: " + err.Error())
+	}
+	// UNIFYAPI-FORK: per-channel health rollup for the Upstream health page;
+	// folds new log rows once a minute, master node only.
+	if err := model.MigrateChannelHealth(); err != nil {
+		common.SysError("upstream health: migrate failed: " + err.Error())
+	} else {
+		service.StartUpstreamHealthAggregator()
+	}
+	// UNIFYAPI-FORK: the contract SLA rollup; folds new log rows once a
+	// minute, master node only. See model/unifyapi_sla_contract.go.
+	if err := model.MigrateSLAContract(); err != nil {
+		common.SysError("sla contract: migrate failed: " + err.Error())
+	} else {
+		service.StartSLAContractAggregator()
 	}
 	service.SweepInterruptedAdminEmail()
 	// UNIFYAPI-FORK: weekly customer email; off unless UNIFYAPI_RETENTION_EMAIL=on.

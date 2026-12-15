@@ -240,7 +240,7 @@ func CreateTenantCreditGrant(grant *TenantCreditGrant) error {
 	if grant.Status == 0 {
 		grant.Status = CreditPoolStatusEnabled
 	}
-	return DB.Create(grant).Error
+	return WithLedger(DB, LedgerFor(LedgerReasonCreditGrant, "credit_pool", grant.PoolId)).Create(grant).Error // UNIFYAPI-FORK: ledger reason
 }
 
 func creditPoolMatchesModel(patterns, modelName string) bool {
@@ -490,7 +490,9 @@ func ReserveCreditPool(requestId string, userId, grantId, poolId, channelId int,
 			First(&grant).Error; err != nil {
 			return ErrCreditPoolUnavailable
 		}
-		updateResult := tx.Model(&TenantCreditGrant{}).Where("id = ? AND remaining_quota >= ?", grant.Id, customerQuota).
+		// UNIFYAPI-FORK: shadow balance ledger.
+		ltx := WithLedger(tx, LedgerFor(LedgerReasonCreditConsume, "request", requestId))
+		updateResult := ltx.Model(&TenantCreditGrant{}).Where("id = ? AND remaining_quota >= ?", grant.Id, customerQuota).
 			Update("remaining_quota", gorm.Expr("remaining_quota - ?", customerQuota))
 		if updateResult.Error != nil {
 			return updateResult.Error
@@ -498,6 +500,7 @@ func ReserveCreditPool(requestId string, userId, grantId, poolId, channelId int,
 		if updateResult.RowsAffected != 1 {
 			return ErrCreditGrantInsufficient
 		}
+		recordCreditGrantChange(ltx, grant.Id, -customerQuota, updateResult.RowsAffected)
 		reservation = CreditPoolReservation{
 			RequestId: requestId, GrantId: grant.Id, TenantId: entity.TenantId, UserId: userId,
 			PoolId: poolId, ChannelId: channelId, CustomerQuota: customerQuota, PoolQuota: poolQuota,
@@ -542,10 +545,14 @@ func settleCreditPoolReservation(tx *gorm.DB, reservation *CreditPoolReservation
 	}
 	deltaCustomer := customerQuota - reservation.CustomerQuota
 	if deltaCustomer != 0 {
-		if err := tx.Model(&TenantCreditGrant{}).Where("id = ?", reservation.GrantId).
-			Update("remaining_quota", gorm.Expr("remaining_quota - ?", deltaCustomer)).Error; err != nil {
+		// UNIFYAPI-FORK: shadow balance ledger.
+		ltx := WithLedger(tx, LedgerFor(LedgerReasonCreditConsume, "request", reservation.RequestId))
+		settled := ltx.Model(&TenantCreditGrant{}).Where("id = ?", reservation.GrantId).
+			Update("remaining_quota", gorm.Expr("remaining_quota - ?", deltaCustomer))
+		if err := settled.Error; err != nil {
 			return err
 		}
+		recordCreditGrantChange(ltx, reservation.GrantId, -deltaCustomer, settled.RowsAffected)
 	}
 	return tx.Model(reservation).Updates(map[string]any{
 		"channel_id": channelId, "customer_quota": customerQuota, "pool_quota": poolQuota,
@@ -569,8 +576,10 @@ func ResizePendingCreditPoolReservation(reservationId int, customerQuota, poolQu
 			return ErrCreditReservationClosed
 		}
 		deltaCustomer := customerQuota - reservation.CustomerQuota
+		// UNIFYAPI-FORK: shadow balance ledger.
+		ltx := WithLedger(tx, LedgerFor(LedgerReasonCreditConsume, "request", reservation.RequestId))
 		if deltaCustomer > 0 {
-			result := tx.Model(&TenantCreditGrant{}).
+			result := ltx.Model(&TenantCreditGrant{}).
 				Where("id = ? AND remaining_quota >= ?", reservation.GrantId, deltaCustomer).
 				Update("remaining_quota", gorm.Expr("remaining_quota - ?", deltaCustomer))
 			if result.Error != nil {
@@ -579,11 +588,14 @@ func ResizePendingCreditPoolReservation(reservationId int, customerQuota, poolQu
 			if result.RowsAffected != 1 {
 				return ErrCreditGrantInsufficient
 			}
+			recordCreditGrantChange(ltx, reservation.GrantId, -deltaCustomer, result.RowsAffected)
 		} else if deltaCustomer < 0 {
-			if err := tx.Model(&TenantCreditGrant{}).Where("id = ?", reservation.GrantId).
-				Update("remaining_quota", gorm.Expr("remaining_quota + ?", -deltaCustomer)).Error; err != nil {
+			result := ltx.Model(&TenantCreditGrant{}).Where("id = ?", reservation.GrantId).
+				Update("remaining_quota", gorm.Expr("remaining_quota + ?", -deltaCustomer))
+			if err := result.Error; err != nil {
 				return err
 			}
+			recordCreditGrantChange(ltx, reservation.GrantId, -deltaCustomer, result.RowsAffected)
 		}
 		deltaPool := poolQuota - reservation.PoolQuota
 		if deltaPool > 0 {
@@ -636,10 +648,14 @@ func RefundCreditPoolReservation(reservationId int) error {
 		if reservation.Status == CreditReservationRefunded {
 			return nil
 		}
-		if err := tx.Model(&TenantCreditGrant{}).Where("id = ?", reservation.GrantId).
-			Update("remaining_quota", gorm.Expr("remaining_quota + ?", reservation.CustomerQuota)).Error; err != nil {
+		// UNIFYAPI-FORK: shadow balance ledger.
+		ltx := WithLedger(tx, LedgerFor(LedgerReasonCreditRefund, "request", reservation.RequestId))
+		refunded := ltx.Model(&TenantCreditGrant{}).Where("id = ?", reservation.GrantId).
+			Update("remaining_quota", gorm.Expr("remaining_quota + ?", reservation.CustomerQuota))
+		if err := refunded.Error; err != nil {
 			return err
 		}
+		recordCreditGrantChange(ltx, reservation.GrantId, reservation.CustomerQuota, refunded.RowsAffected)
 		if err := restoreCreditAllocations(tx, reservation.Id); err != nil {
 			return err
 		}

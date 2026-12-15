@@ -254,7 +254,7 @@ func rechargeBinancePay(tradeNo string, txn *BinancePayTransaction, callerIp str
 		if err := tx.Save(topUp).Error; err != nil {
 			return err
 		}
-		if _, err := IncreaseUserQuotaWithTx(tx, topUp.UserId, quotaToAdd); err != nil {
+		if _, err := IncreaseUserQuotaWithTx(WithLedger(tx, LedgerFor(LedgerReasonTopUp, "top_up", topUp.TradeNo)), topUp.UserId, quotaToAdd); err != nil { // UNIFYAPI-FORK: ledger reason
 			return err
 		}
 		return nil

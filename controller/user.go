@@ -1245,13 +1245,14 @@ func ManageUser(c *gin.Context) {
 		}
 		user.Role = common.RoleCommonUser
 	case "add_quota":
+		// UNIFYAPI-FORK: the operator is named on the balance ledger row.
 		switch req.Mode {
 		case "add":
 			if req.Value <= 0 {
 				common.ApiErrorI18n(c, i18n.MsgUserQuotaChangeZero)
 				return
 			}
-			if _, err := model.AdjustQuotaByOperator(user.Id, "add", req.Value); err != nil {
+			if _, err := model.AdjustQuotaByOperatorAs(c.GetInt("id"), user.Id, "add", req.Value); err != nil {
 				common.ApiError(c, err)
 				return
 			}
@@ -1264,7 +1265,7 @@ func ManageUser(c *gin.Context) {
 				common.ApiErrorI18n(c, i18n.MsgUserQuotaChangeZero)
 				return
 			}
-			if _, err := model.AdjustQuotaByOperator(user.Id, "subtract", req.Value); err != nil {
+			if _, err := model.AdjustQuotaByOperatorAs(c.GetInt("id"), user.Id, "subtract", req.Value); err != nil {
 				common.ApiError(c, err)
 				return
 			}
@@ -1272,7 +1273,7 @@ func ManageUser(c *gin.Context) {
 				"quota": logger.LogQuota(req.Value),
 			})
 		case "override":
-			delta, err := model.AdjustQuotaByOperator(user.Id, "override", req.Value)
+			delta, err := model.AdjustQuotaByOperatorAs(c.GetInt("id"), user.Id, "override", req.Value)
 			if err != nil {
 				common.ApiError(c, err)
 				return
