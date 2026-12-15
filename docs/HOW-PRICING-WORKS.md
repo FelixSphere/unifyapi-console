@@ -97,6 +97,8 @@ len <= 256000
 
 ⚠️ **分档计费走分组倍率，但完全不碰 `modelRatioMap`。** 所以表达式的系数里**必须把折扣烘进去**，否则那 9 个模型会照标价卖，而后台还显示着折扣。`RebuildRatioMapsFromCatalog()` 在折扣表变动时重新生成它们，两档都打折——只打基础档等于恰好对最贵的长请求多收钱。
 
+后台「补充定价」（`ExtraModelPricing`）加的模型也能带长上下文分档：`"context_tier": {"threshold_tokens": 272000, "input_usd": …, "output_usd": …, "cache_read_usd": …, "cache_write_usd": …}`。它和代码目录里的 `ContextTier` 是同一个结构，生成同一种表达式，所以这类模型**不要再手写 `billing_setting.billing_expr`**——手写的表达式不会让模型出现在「客户模型价格」里，给它存的客户价会在每次 60 秒重载时被丢掉。
+
 ### 最后一步：美元变 quota
 
 ```

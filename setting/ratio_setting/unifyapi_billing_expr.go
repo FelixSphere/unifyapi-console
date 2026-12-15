@@ -40,14 +40,17 @@ import (
 // One threshold, not a list: every model we sell has at most one, and a slice
 // would invite encoding a shape nobody has while making the common case harder
 // to read. If a vendor ships two tiers, this becomes a slice then.
+//
+// The JSON tags are the shape an admin-added extra stores it in (see
+// ExtraModel); compiled rows never pass through JSON.
 type ContextTier struct {
 	// ThresholdTokens is the input length above which the tier prices apply.
-	ThresholdTokens int
-	InputUSD        float64
-	OutputUSD       float64
-	CacheReadUSD    float64
-	CacheWriteUSD   float64
-	CacheWrite1hUSD float64
+	ThresholdTokens int     `json:"threshold_tokens"`
+	InputUSD        float64 `json:"input_usd"`
+	OutputUSD       float64 `json:"output_usd"`
+	CacheReadUSD    float64 `json:"cache_read_usd,omitempty"`
+	CacheWriteUSD   float64 `json:"cache_write_usd,omitempty"`
+	CacheWrite1hUSD float64 `json:"cache_write_1h_usd,omitempty"`
 }
 
 // NeedsBillingExpr reports whether the flat ratio maps can express this row.
