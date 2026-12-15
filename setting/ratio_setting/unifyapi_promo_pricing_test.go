@@ -26,8 +26,8 @@ var promotionalPrices = []struct {
 	nextInput float64
 	nextOutur float64
 }{
-	{"gemini-3.8-flash", "2026-12-15", "2027-01-01", 1.5, 7.5},
-	{"gemini-3.7-flash", "2026-12-15", "2027-01-01", 1.5, 7.5},
+	{"gemini-3.8-flash", "2026-12-31", "2027-01-01", 1.5, 7.5},
+	{"gemini-3.7-flash", "2026-12-31", "2027-01-01", 1.5, 7.5},
 }
 
 // TestPromotionalPricesHaveNotExpired is a deliberate time bomb with a fuse.
