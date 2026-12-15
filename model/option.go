@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -240,6 +241,15 @@ func InitOptionMap() {
 
 func loadOptionsFromDatabase() {
 	options, _ := AllOption()
+	// UNIFYAPI-FORK: customer prices are checked against the catalogue as they
+	// load, and the catalogue includes ExtraModelPricing. Rows come back in
+	// whatever order the database likes, so when GroupModelDiscount came
+	// first every customer price for an admin-added model was dropped on boot
+	// and only reappeared at the next sync. Applying it last makes the order
+	// irrelevant.
+	sort.SliceStable(options, func(i, j int) bool {
+		return options[i].Key != "GroupModelDiscount" && options[j].Key == "GroupModelDiscount"
+	})
 	for _, option := range options {
 		value := option.Value
 		// UNIFYAPI-FORK: a customer price naming a model that has since been

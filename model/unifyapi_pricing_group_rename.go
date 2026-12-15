@@ -594,6 +594,10 @@ func renameObjectKeys(raw []byte, names map[string]string, keepOld bool) (encode
 // the row anyway, it is re-inserted. A row that still reads first is reported
 // rather than failing the rename: the cost is a minute of list price for those
 // models after the next restart, and the rename itself is sound.
+//
+// loadOptionsFromDatabase now applies GroupModelDiscount last whatever the
+// storage order, so this is a second guard for a binary older than that fix
+// reading the same database, not the only one.
 func keepCustomerPricesAfterExtraPricingTx(tx *gorm.DB, options []renamedOption) (string, error) {
 	var final string
 	for _, option := range options {
