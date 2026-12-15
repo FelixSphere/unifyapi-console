@@ -881,10 +881,24 @@ export type ExtraModelRow = {
   output_usd: number
   cache_read_usd?: number
   cache_write_usd?: number
+  /** The vendor's price past a context-length threshold, when it has one. */
+  context_tier?: ExtraModelContextTier
   /** Effective billing values, so the screen never re-derives what the server knows. */
   discount: number
   model_ratio: number
   completion_ratio: number
+}
+
+/** ExtraModelContextTier mirrors ContextTier in
+ *  setting/ratio_setting/unifyapi_billing_expr.go: prices in USD per 1M tokens
+ *  that apply once the input is longer than threshold_tokens. */
+export type ExtraModelContextTier = {
+  threshold_tokens: number
+  input_usd: number
+  output_usd: number
+  cache_read_usd?: number
+  cache_write_usd?: number
+  cache_write_1h_usd?: number
 }
 
 /** ExtraModelDraft is the form's shape: strings, because a half-typed number is
@@ -895,6 +909,12 @@ export type ExtraModelDraft = {
   output_usd: string
   cache_read_usd: string
   cache_write_usd: string
+  /** Long-context tier. All blank means the model has none. */
+  tier_threshold_tokens: string
+  tier_input_usd: string
+  tier_output_usd: string
+  tier_cache_read_usd: string
+  tier_cache_write_usd: string
   vendor: string
   note: string
 }

@@ -18,12 +18,19 @@ Prices are USD per 1M tokens, matching the catalog. Never ratios: "2.5" is
 unreadable without knowing the quota convention, and a decimal typed one place
 off in that form billed a model at 8.5% of cost on this deployment for weeks.
 */
-import type { ExtraModelDraft } from '../types'
+import type {
+  ExtraModelContextTier,
+  ExtraModelDraft,
+  ExtraModelRow,
+} from '../types'
 
 /** Matches maxExtraPriceUSD in setting/ratio_setting/unifyapi_extra_models.go.
  *  Past this a number is a misplaced decimal or a per-1K price in a per-1M
  *  field, not a quote — the priciest catalogued model is $10/1M. */
 export const MAX_PRICE_USD = 1000
+
+/** Matches maxExtraContextThresholdTokens on the server. */
+export const MAX_CONTEXT_THRESHOLD_TOKENS = 10_000_000
 
 export type FieldError = { field: keyof ExtraModelDraft; message: string }
 
@@ -108,6 +115,118 @@ export function validateDraft(
     }
   }
 
+  if (hasContextTier(draft)) {
+    errors.push(...validateContextTier(draft, input, output))
+  }
+
+  return errors
+}
+
+/** hasContextTier is true once any long-context field has been filled in. All
+ *  of them blank is how a tier is cleared. */
+export function hasContextTier(draft: ExtraModelDraft): boolean {
+  return [
+    draft.tier_threshold_tokens,
+    draft.tier_input_usd,
+    draft.tier_output_usd,
+    draft.tier_cache_read_usd,
+    draft.tier_cache_write_usd,
+  ].some((value) => value.trim() !== '')
+}
+
+/** validateContextTier mirrors validateExtraContextTier on the server. */
+function validateContextTier(
+  draft: ExtraModelDraft,
+  baseInput: number,
+  baseOutput: number
+): FieldError[] {
+  const errors: FieldError[] = []
+
+  const threshold = Number(draft.tier_threshold_tokens.trim())
+  if (
+    !draft.tier_threshold_tokens.trim() ||
+    !Number.isInteger(threshold) ||
+    threshold <= 0 ||
+    threshold > MAX_CONTEXT_THRESHOLD_TOKENS
+  ) {
+    errors.push({
+      field: 'tier_threshold_tokens',
+      message:
+        'Long-context threshold must be a whole number of tokens between 1 and 10,000,000',
+    })
+  }
+
+  const input = Number.parseFloat(draft.tier_input_usd)
+  if (!Number.isFinite(input) || input <= 0) {
+    errors.push({
+      field: 'tier_input_usd',
+      message: 'Long-context input price must be greater than 0',
+    })
+  } else if (input > MAX_PRICE_USD) {
+    errors.push({
+      field: 'tier_input_usd',
+      message: 'Price looks like a misplaced decimal',
+    })
+  } else if (Number.isFinite(baseInput) && input < baseInput) {
+    // Vendors charge more past the threshold, never less; a lower number is
+    // the two rows typed the wrong way round.
+    errors.push({
+      field: 'tier_input_usd',
+      message:
+        'Long-context input price is below the base input price — the tiers look swapped',
+    })
+  }
+
+  const output = Number.parseFloat(draft.tier_output_usd)
+  if (!Number.isFinite(output) || output <= 0) {
+    errors.push({
+      field: 'tier_output_usd',
+      message: 'Long-context output price must be greater than 0',
+    })
+  } else if (output > MAX_PRICE_USD) {
+    errors.push({
+      field: 'tier_output_usd',
+      message: 'Price looks like a misplaced decimal',
+    })
+  } else if (Number.isFinite(baseOutput) && output < baseOutput) {
+    errors.push({
+      field: 'tier_output_usd',
+      message:
+        'Long-context output price is below the base output price — the tiers look swapped',
+    })
+  }
+
+  if (draft.tier_cache_read_usd.trim()) {
+    const cacheRead = Number.parseFloat(draft.tier_cache_read_usd)
+    if (!Number.isFinite(cacheRead) || cacheRead < 0) {
+      errors.push({
+        field: 'tier_cache_read_usd',
+        message: 'Cache read price cannot be negative',
+      })
+    } else if (Number.isFinite(input) && cacheRead > input) {
+      errors.push({
+        field: 'tier_cache_read_usd',
+        message:
+          'Cache read costs more than fresh input — the two are the wrong way round',
+      })
+    }
+  }
+
+  if (draft.tier_cache_write_usd.trim()) {
+    const cacheWrite = Number.parseFloat(draft.tier_cache_write_usd)
+    if (!Number.isFinite(cacheWrite) || cacheWrite < 0) {
+      errors.push({
+        field: 'tier_cache_write_usd',
+        message: 'Cache write price cannot be negative',
+      })
+    } else if (cacheWrite > MAX_PRICE_USD) {
+      errors.push({
+        field: 'tier_cache_write_usd',
+        message: 'Price looks like a misplaced decimal',
+      })
+    }
+  }
+
   return errors
 }
 
@@ -120,15 +239,54 @@ export function emptyDraft(): ExtraModelDraft {
     output_usd: '',
     cache_read_usd: '',
     cache_write_usd: '',
+    tier_threshold_tokens: '',
+    tier_input_usd: '',
+    tier_output_usd: '',
+    tier_cache_read_usd: '',
+    tier_cache_write_usd: '',
     vendor: '',
     note: '',
   }
 }
 
+/** rowToDraft loads a saved row back into the form, the one edit path. */
+export function rowToDraft(row: ExtraModelRow): ExtraModelDraft {
+  const optional = (value?: number) => (value ? String(value) : '')
+  const tier = row.context_tier
+  return {
+    model: row.model,
+    input_usd: String(row.input_usd),
+    output_usd: String(row.output_usd),
+    cache_read_usd: optional(row.cache_read_usd),
+    cache_write_usd: optional(row.cache_write_usd),
+    tier_threshold_tokens: tier ? String(tier.threshold_tokens) : '',
+    tier_input_usd: tier ? String(tier.input_usd) : '',
+    tier_output_usd: tier ? String(tier.output_usd) : '',
+    tier_cache_read_usd: optional(tier?.cache_read_usd),
+    tier_cache_write_usd: optional(tier?.cache_write_usd),
+    vendor: row.vendor ?? '',
+    note: row.note ?? '',
+  }
+}
+
+/** rowToPayload is the wire shape of a saved row. The row's own tier is sent
+ *  as the server returned it, so a field this form does not edit (the 1-hour
+ *  cache write) survives a save of some other row. */
+export function rowToPayload(row: ExtraModelRow) {
+  const payload = draftToPayload(rowToDraft(row))
+  if (row.context_tier) payload.context_tier = row.context_tier
+  return payload
+}
+
 /** draftToPayload converts a validated draft into the wire shape. Blank optional
  *  fields are omitted rather than sent as 0. */
-export function draftToPayload(draft: ExtraModelDraft) {
-  const payload: Record<string, number | string> = {
+export type ExtraModelPayload = {
+  [field: string]: number | string | ExtraModelContextTier | undefined
+  context_tier?: ExtraModelContextTier
+}
+
+export function draftToPayload(draft: ExtraModelDraft): ExtraModelPayload {
+  const payload: ExtraModelPayload = {
     input_usd: Number.parseFloat(draft.input_usd),
     output_usd: Number.parseFloat(draft.output_usd),
   }
@@ -142,7 +300,31 @@ export function draftToPayload(draft: ExtraModelDraft) {
   }
   if (draft.vendor.trim()) payload.vendor = draft.vendor.trim()
   if (draft.note.trim()) payload.note = draft.note.trim()
+  if (hasContextTier(draft)) {
+    payload.context_tier = draftToContextTier(draft)
+  }
   return payload
+}
+
+/** draftToContextTier reads the long-context fields; blank cache prices are
+ *  omitted, as on the base row. */
+export function draftToContextTier(
+  draft: ExtraModelDraft
+): ExtraModelContextTier {
+  const tier: ExtraModelContextTier = {
+    threshold_tokens: Number(draft.tier_threshold_tokens.trim()),
+    input_usd: Number.parseFloat(draft.tier_input_usd),
+    output_usd: Number.parseFloat(draft.tier_output_usd),
+  }
+  const cacheRead = Number.parseFloat(draft.tier_cache_read_usd)
+  if (draft.tier_cache_read_usd.trim() && Number.isFinite(cacheRead)) {
+    tier.cache_read_usd = cacheRead
+  }
+  const cacheWrite = Number.parseFloat(draft.tier_cache_write_usd)
+  if (draft.tier_cache_write_usd.trim() && Number.isFinite(cacheWrite)) {
+    tier.cache_write_usd = cacheWrite
+  }
+  return tier
 }
 
 /**

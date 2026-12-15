@@ -347,7 +347,7 @@ export async function getExtraModels() {
 }
 
 export async function updateExtraModels(
-  models: Record<string, Record<string, number | string>>
+  models: Record<string, Record<string, unknown>>
 ) {
   const res = await api.put<UpdateExtraModelsResponse>(
     '/api/pricing/extra_models',

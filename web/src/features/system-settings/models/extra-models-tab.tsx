@@ -57,10 +57,13 @@ import type {
 } from '../types'
 import {
   completionRatioFromUSD,
-  draftToPayload,
+  draftToContextTier,
   emptyDraft,
   formatUSDPrice,
+  hasContextTier,
   ratioFromUSD,
+  rowToDraft,
+  rowToPayload,
   validateDraft,
 } from './extra-models-logic'
 
@@ -92,7 +95,10 @@ export function ExtraModelsTab() {
     [draft, catalogued, rows]
   )
   const touched =
-    draft.model !== '' || draft.input_usd !== '' || draft.output_usd !== ''
+    draft.model !== '' ||
+    draft.input_usd !== '' ||
+    draft.output_usd !== '' ||
+    hasContextTier(draft)
 
   const [candidates, setCandidates] = useState<ModelPriceCandidate[] | null>(
     null
@@ -156,24 +162,7 @@ export function ExtraModelsTab() {
 
   const save = (next: ExtraModelRow[]) => {
     mutation.mutate(
-      Object.fromEntries(
-        next.map((row) => [
-          row.model,
-          draftToPayload({
-            model: row.model,
-            input_usd: String(row.input_usd),
-            output_usd: String(row.output_usd),
-            cache_read_usd: row.cache_read_usd
-              ? String(row.cache_read_usd)
-              : '',
-            cache_write_usd: row.cache_write_usd
-              ? String(row.cache_write_usd)
-              : '',
-            vendor: row.vendor ?? '',
-            note: row.note ?? '',
-          }),
-        ])
-      )
+      Object.fromEntries(next.map((row) => [row.model, rowToPayload(row)]))
     )
   }
 
@@ -193,6 +182,9 @@ export function ExtraModelsTab() {
       cache_write_usd: draft.cache_write_usd
         ? Number.parseFloat(draft.cache_write_usd)
         : undefined,
+      context_tier: hasContextTier(draft)
+        ? draftToContextTier(draft)
+        : undefined,
       discount: 1,
       model_ratio: ratioFromUSD(input),
       completion_ratio: completionRatioFromUSD(input, output),
@@ -207,15 +199,7 @@ export function ExtraModelsTab() {
      offering a second, subtly different one. Two edit paths for one table is how
      they drift. */
   const edit = (row: ExtraModelRow) => {
-    setDraft({
-      model: row.model,
-      input_usd: String(row.input_usd),
-      output_usd: String(row.output_usd),
-      cache_read_usd: row.cache_read_usd ? String(row.cache_read_usd) : '',
-      cache_write_usd: row.cache_write_usd ? String(row.cache_write_usd) : '',
-      vendor: row.vendor ?? '',
-      note: row.note ?? '',
-    })
+    setDraft(rowToDraft(row))
     setRows(rows.filter((r) => r.model !== row.model))
     setCandidates(null)
   }
@@ -289,6 +273,19 @@ export function ExtraModelsTab() {
                       <Badge variant='outline' className='ml-2 text-[11px]'>
                         {t('discount')} {row.discount}
                       </Badge>
+                    ) : null}
+                    {row.context_tier ? (
+                      <span className='text-muted-foreground block text-[11px]'>
+                        {t(
+                          'Above {{threshold}} input tokens: {{input}} in / {{output}} out',
+                          {
+                            threshold:
+                              row.context_tier.threshold_tokens.toLocaleString(),
+                            input: formatUSDPrice(row.context_tier.input_usd),
+                            output: formatUSDPrice(row.context_tier.output_usd),
+                          }
+                        )}
+                      </span>
                     ) : null}
                     {row.note ? (
                       <span className='text-muted-foreground block text-[11px]'>
@@ -397,6 +394,14 @@ export function ExtraModelsTab() {
             placeholder={t('optional')}
           />
           <Field
+            label={t('Cache write $/1M')}
+            className='w-32'
+            value={draft.cache_write_usd}
+            onChange={(v) => setDraft({ ...draft, cache_write_usd: v })}
+            error={touched ? errorFor('cache_write_usd') : undefined}
+            placeholder={t('optional')}
+          />
+          <Field
             label={t('Note')}
             className='min-w-40 flex-1'
             value={draft.note}
@@ -415,6 +420,73 @@ export function ExtraModelsTab() {
             )}
             {t('Add and save')}
           </Button>
+        </div>
+
+        {/* A vendor that charges more past a context length is priced here,
+            not by a hand-written billing expression: an expression alone
+            keeps the model off Customer model prices. Leave every field blank
+            for a model with one price at every length. */}
+        <div className='text-muted-foreground mt-3 mb-2 text-[11px] font-semibold tracking-wider uppercase'>
+          {t('Long-context price (optional)')}
+        </div>
+        <div className='flex flex-wrap items-end gap-2'>
+          <Field
+            label={t('Above input tokens')}
+            className='w-32'
+            value={draft.tier_threshold_tokens}
+            onChange={(v) => setDraft({ ...draft, tier_threshold_tokens: v })}
+            error={touched ? errorFor('tier_threshold_tokens') : undefined}
+            placeholder='272000'
+          />
+          <Field
+            label={t('Input $/1M')}
+            className='w-28'
+            value={draft.tier_input_usd}
+            onChange={(v) => setDraft({ ...draft, tier_input_usd: v })}
+            error={touched ? errorFor('tier_input_usd') : undefined}
+          />
+          <Field
+            label={t('Output $/1M')}
+            className='w-28'
+            value={draft.tier_output_usd}
+            onChange={(v) => setDraft({ ...draft, tier_output_usd: v })}
+            error={touched ? errorFor('tier_output_usd') : undefined}
+          />
+          <Field
+            label={t('Cache read $/1M')}
+            className='w-32'
+            value={draft.tier_cache_read_usd}
+            onChange={(v) => setDraft({ ...draft, tier_cache_read_usd: v })}
+            error={touched ? errorFor('tier_cache_read_usd') : undefined}
+            placeholder={t('optional')}
+          />
+          <Field
+            label={t('Cache write $/1M')}
+            className='w-32'
+            value={draft.tier_cache_write_usd}
+            onChange={(v) => setDraft({ ...draft, tier_cache_write_usd: v })}
+            error={touched ? errorFor('tier_cache_write_usd') : undefined}
+            placeholder={t('optional')}
+          />
+          {hasContextTier(draft) ? (
+            <Button
+              size='sm'
+              variant='ghost'
+              onClick={() =>
+                setDraft({
+                  ...draft,
+                  tier_threshold_tokens: '',
+                  tier_input_usd: '',
+                  tier_output_usd: '',
+                  tier_cache_read_usd: '',
+                  tier_cache_write_usd: '',
+                })
+              }
+            >
+              <X className='size-4' />
+              {t('Clear long-context price')}
+            </Button>
+          ) : null}
         </div>
 
         {candidates ? (
@@ -488,6 +560,12 @@ export function ExtraModelsTab() {
                 ).toFixed(2),
               }
             )}
+            {hasContextTier(draft)
+              ? ` ${t(
+                  'Past {{threshold}} input tokens the whole request bills at the long-context prices.',
+                  { threshold: draft.tier_threshold_tokens.trim() }
+                )}`
+              : null}
           </p>
         ) : null}
       </div>

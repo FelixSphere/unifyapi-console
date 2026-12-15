@@ -32,6 +32,8 @@ type extraModelRow struct {
 	CacheReadUSD  float64 `json:"cache_read_usd,omitempty"`
 	CacheWriteUSD float64 `json:"cache_write_usd,omitempty"`
 
+	ContextTier *ratio_setting.ContextTier `json:"context_tier,omitempty"`
+
 	// Discount and the ratios are the effective billing values, so an operator
 	// can see that what they typed became what the relay charges without
 	// opening another page.
@@ -64,6 +66,7 @@ func GetExtraModels(c *gin.Context) {
 			OutputUSD:       extra.OutputUSD,
 			CacheReadUSD:    extra.CacheReadUSD,
 			CacheWriteUSD:   extra.CacheWriteUSD,
+			ContextTier:     extra.ContextTier,
 			Discount:        discount,
 			ModelRatio:      entry.ModelRatio() * discount,
 			CompletionRatio: entry.CompletionRatio(),
