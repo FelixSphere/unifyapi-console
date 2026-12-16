@@ -26,9 +26,7 @@ func (a *Adaptor) ConvertGeminiRequest(*gin.Context, *relaycommon.RelayInfo, *dt
 }
 
 func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, info *relaycommon.RelayInfo, request *dto.ClaudeRequest) (any, error) {
-	NormalizeThinkingShape(request, "") // UNIFYAPI: thinking shape the model accepts
-	// UNIFYAPI: billed thinking has to come back; see ApplyThinkingDisplayDefault.
-	ApplyThinkingDisplayDefault(request, false)
+	ApplyNativeThinkingCompat(request) // UNIFYAPI: thinking shape the model accepts
 	// UNIFYAPI: a caller may send output_format straight at /v1/messages, and it
 	// needs the same beta as the converted OpenAI path.
 	markStructuredOutputs(info, request)
@@ -125,9 +123,7 @@ func (a *Adaptor) ConvertOpenAIRequest(c *gin.Context, info *relaycommon.RelayIn
 	}
 	// UNIFYAPI: reasoning_effort / reasoning{} arrive here as thinking.enabled
 	if claudeRequest, ok := result.Value.(*dto.ClaudeRequest); ok {
-		ApplyRequestedReasoning(claudeRequest, request)
-		NormalizeThinkingShape(claudeRequest, openAIRequestedEffort(request))
-		ApplyThinkingDisplayDefault(claudeRequest, openAIExcludedReasoning(request))
+		ApplyOpenAIThinkingCompat(claudeRequest, request)
 		// UNIFYAPI: response_format became output_format during conversion.
 		markStructuredOutputs(info, claudeRequest)
 	}
