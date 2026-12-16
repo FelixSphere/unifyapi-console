@@ -3,6 +3,7 @@ package claude
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/setting/model_setting"
@@ -39,9 +40,10 @@ func NormalizeThinkingShape(request *dto.ClaudeRequest, preferredEffort string) 
 		return
 	}
 	settings := model_setting.GetClaudeSettings()
+	model := anthropicModelName(request.Model)
 	switch request.Thinking.Type {
 	case "enabled":
-		if !settings.RequiresAdaptiveThinking(request.Model) {
+		if !settings.RequiresAdaptiveThinking(model) {
 			// The model accepts this shape, but Anthropic still rejects the
 			// request outright unless budget_tokens stays under max_tokens.
 			// The OpenAI chat converter sets budget_tokens from the effort word
@@ -75,7 +77,7 @@ func NormalizeThinkingShape(request *dto.ClaudeRequest, preferredEffort string) 
 		request.Thinking = &dto.Thinking{Type: "adaptive", Display: request.Thinking.Display}
 		request.OutputConfig = withOutputConfigEffort(request.OutputConfig, effort)
 	case "adaptive":
-		if !settings.RejectsAdaptiveThinking(request.Model) {
+		if !settings.RejectsAdaptiveThinking(model) {
 			return
 		}
 		effort := outputConfigEffort(request.OutputConfig)
@@ -90,6 +92,38 @@ func NormalizeThinkingShape(request *dto.ClaudeRequest, preferredEffort string) 
 		request.Thinking = &dto.Thinking{Type: "enabled", BudgetTokens: &budget, Display: request.Thinking.Display}
 		request.OutputConfig = withoutOutputConfigEffort(request.OutputConfig)
 	}
+}
+
+// anthropicModelName strips a Bedrock model ID down to Anthropic's own name
+// (global.anthropic.claude-sonnet-5-5 -> claude-sonnet-5-5), so one
+// adaptive_thinking_models list covers Bedrock channels whose model mapping
+// sends the Bedrock ID upstream. Without it no Bedrock ID matches the list and
+// the shape is never rewritten.
+func anthropicModelName(model string) string {
+	if i := strings.Index(model, "anthropic."); i >= 0 {
+		return model[i+len("anthropic."):]
+	}
+	return model
+}
+
+// UNIFYAPI: ApplyOpenAIThinkingCompat is the thinking post-processing an
+// OpenAI-format request needs once converted to Claude shape. It is exported
+// because Bedrock (relay/channel/aws) sends the same Claude body and skipped
+// it: reasoning_effort reached claude-sonnet-5-5 as thinking.enabled and
+// Bedrock answered 400, while the identical request on an Anthropic channel
+// was 200.
+func ApplyOpenAIThinkingCompat(claudeRequest *dto.ClaudeRequest, request *dto.GeneralOpenAIRequest) {
+	ApplyRequestedReasoning(claudeRequest, request)
+	NormalizeThinkingShape(claudeRequest, openAIRequestedEffort(request))
+	ApplyThinkingDisplayDefault(claudeRequest, openAIExcludedReasoning(request))
+}
+
+// UNIFYAPI: ApplyNativeThinkingCompat is the same post-processing for a
+// request that arrived in Claude shape (/v1/messages).
+func ApplyNativeThinkingCompat(request *dto.ClaudeRequest) {
+	NormalizeThinkingShape(request, "")
+	// billed thinking has to come back; see ApplyThinkingDisplayDefault.
+	ApplyThinkingDisplayDefault(request, false)
 }
 
 // fitBudget keeps budget_tokens strictly below max_tokens, which Anthropic

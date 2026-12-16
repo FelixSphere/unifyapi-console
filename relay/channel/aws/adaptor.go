@@ -72,6 +72,9 @@ func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, info *relaycommon.RelayIn
 			request.Messages[i] = message
 		}
 	}
+	// UNIFYAPI: same thinking shape and display default the Claude adaptor
+	// applies to /v1/messages; Bedrock serves the same models.
+	claude.ApplyNativeThinkingCompat(request)
 	return request, nil
 }
 
@@ -131,6 +134,11 @@ func (a *Adaptor) ConvertOpenAIRequest(c *gin.Context, info *relaycommon.RelayIn
 	if !ok {
 		return nil, fmt.Errorf("expected Anthropic Messages request, got %T", result.Value)
 	}
+	// UNIFYAPI: reasoning_effort arrives as thinking.enabled, which the newer
+	// Claude models reject on Bedrock exactly as they do on Anthropic.
+	// Structured outputs are not marked here: AwsClaudeRequest does not carry
+	// output_format, so the beta would be asked for with nothing to act on.
+	claude.ApplyOpenAIThinkingCompat(claudeReq, request)
 	info.UpstreamModelName = claudeReq.Model
 	return claudeReq, err
 }
