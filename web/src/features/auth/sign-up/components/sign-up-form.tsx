@@ -75,7 +75,6 @@ export function SignUpForm({
   const [wechatCode, setWeChatCode] = useState('')
   const [isWeChatDialogOpen, setIsWeChatDialogOpen] = useState(false)
   const [isWeChatSubmitting, setIsWeChatSubmitting] = useState(false)
-  const [turnstileWidgetKey, setTurnstileWidgetKey] = useState(0)
   const [formError, setFormError] = useState<string | null>(null)
   const partnershipCode = useMemo(
     () =>
@@ -95,6 +94,9 @@ export function SignUpForm({
     turnstileToken,
     setTurnstileToken,
     validateTurnstile,
+    turnstileWidgetKey,
+    resetTurnstile,
+    clearTurnstileToken,
   } = useTurnstile()
   const { redirectToLogin, handleLoginSuccess } = useAuthRedirect()
   const {
@@ -225,14 +227,18 @@ export function SignUpForm({
       setFormError(serverMessage || t('Failed to create account'))
     } finally {
       setIsLoading(false)
+      // The server spent this token whatever the outcome; a retry after a
+      // wrong code or a taken username needs a fresh one.
+      resetTurnstile()
     }
   }
 
   async function handleSendVerificationCode() {
-    if (await sendCode(emailValue || '')) {
-      setTurnstileToken('')
-      setTurnstileWidgetKey((current) => current + 1)
-    }
+    // sendCode only reaches the server with an email and a token; when it did,
+    // that token is spent whether the code was sent or refused.
+    const requestCarriedToken = Boolean(emailValue && turnstileToken)
+    await sendCode(emailValue || '')
+    if (requestCarriedToken) resetTurnstile()
   }
 
   const handleOpenWeChatDialog = () => {
@@ -408,6 +414,7 @@ export function SignUpForm({
               key={turnstileWidgetKey}
               siteKey={turnstileSiteKey}
               onVerify={setTurnstileToken}
+              onExpire={clearTurnstileToken}
             />
           </div>
         )}
