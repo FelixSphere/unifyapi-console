@@ -1,11 +1,14 @@
 package sora
 
 import (
+	"math"
 	"net/url"
 	"strconv"
 	"strings"
 
+	"github.com/QuantumNous/new-api/common"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/gin-gonic/gin"
 )
 
 // FlatKey uses the OpenAI video lifecycle but Seedance's native content array.
@@ -67,5 +70,72 @@ func normalizeFlatkeySeedance(body map[string]interface{}, req relaycommon.TaskS
 	}
 	if _, exists := body["resolution"]; exists {
 		delete(body, "size")
+	}
+}
+
+// FlatKey bills Seedance per second at a price that depends on the output
+// resolution. Measured on 2026-12-17 with 5 s seedance-2.5 videos: 480p
+// 257000, 720p 577800, 1080p 1421550 quota at list (seedance-2.5-flash
+// shows the same 480p/720p step). The catalogue price is
+// the 720p second, so these are multipliers on it, rounded up so a request is
+// never billed below what FlatKey charges for it. Audio and aspect ratio did
+// not change the charge.
+var flatkeySeedanceResolutionRatio = map[string]float64{
+	"480p":  0.4448,
+	"720p":  1,
+	"1080p": 2.4603,
+}
+
+const (
+	flatkeySeedanceDefaultResolution = "720p"
+	flatkeySeedanceDefaultSeconds    = 5
+	flatkeySeedanceMaxResolution     = 2.4603
+)
+
+// flatkeySeedanceBillingRatios reads resolution and duration from the body
+// exactly as it will be sent upstream, so the estimate and FlatKey's charge
+// are computed from the same fields.
+func flatkeySeedanceBillingRatios(c *gin.Context, req relaycommon.TaskSubmitReq) map[string]float64 {
+	if !strings.HasPrefix(c.GetHeader("Content-Type"), "application/json") {
+		return nil
+	}
+	storage, err := common.GetBodyStorage(c)
+	if err != nil {
+		return nil
+	}
+	raw, err := storage.Bytes()
+	if err != nil {
+		return nil
+	}
+	var body map[string]interface{}
+	if err := common.Unmarshal(raw, &body); err != nil {
+		return nil
+	}
+	normalizeFlatkeySeedance(body, req)
+
+	resolution := flatkeySeedanceDefaultResolution
+	if value, ok := body["resolution"].(string); ok && strings.TrimSpace(value) != "" {
+		resolution = strings.ToLower(strings.TrimSpace(value))
+	}
+	ratio, known := flatkeySeedanceResolutionRatio[resolution]
+	if !known {
+		ratio = flatkeySeedanceMaxResolution
+	}
+
+	seconds := flatkeySeedanceDefaultSeconds
+	switch value := body["duration"].(type) {
+	case int:
+		seconds = value
+	case float64:
+		seconds = int(math.Ceil(value))
+	case string:
+		if parsed, err := strconv.Atoi(strings.TrimSpace(value)); err == nil {
+			seconds = parsed
+		}
+	}
+
+	return map[string]float64{
+		"seconds":    float64(seconds),
+		"resolution": ratio,
 	}
 }

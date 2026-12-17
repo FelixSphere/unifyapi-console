@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import i18next from 'i18next'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { toast } from 'sonner'
 
 import { useStatus } from '@/hooks/use-status'
@@ -28,11 +28,25 @@ import { useStatus } from '@/hooks/use-status'
 export function useTurnstile() {
   const { status } = useStatus()
   const [turnstileToken, setTurnstileToken] = useState('')
+  // UNIFYAPI: a Turnstile token is single-use. Once the server has passed it
+  // to siteverify, every reuse fails ("timeout-or-duplicate") while the widget
+  // still shows "Success!". Mount the widget with key={turnstileWidgetKey} and
+  // call resetTurnstile() after every request that carried the token, so a
+  // retry gets a fresh challenge instead of a spent token.
+  const [turnstileWidgetKey, setTurnstileWidgetKey] = useState(0)
 
   const isTurnstileEnabled = !!(
     status?.turnstile_check && status?.turnstile_site_key
   )
   const turnstileSiteKey = status?.turnstile_site_key || ''
+
+  // Stable identity: <Turnstile> re-renders its widget when a callback changes.
+  const clearTurnstileToken = useCallback(() => setTurnstileToken(''), [])
+
+  const resetTurnstile = useCallback(() => {
+    setTurnstileToken('')
+    setTurnstileWidgetKey((key) => key + 1)
+  }, [])
 
   /**
    * Validate if turnstile is ready when required
@@ -53,5 +67,8 @@ export function useTurnstile() {
     turnstileToken,
     setTurnstileToken,
     validateTurnstile,
+    turnstileWidgetKey,
+    resetTurnstile,
+    clearTurnstileToken,
   }
 }
