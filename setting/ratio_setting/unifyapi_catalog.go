@@ -164,22 +164,16 @@ var unifyapiCatalog = []CatalogEntry{
 	{Model: "seedance-2.0-fast", Vendor: "", InputUSD: 7.00, OutputUSD: 7.00, Unverified: true, QuoteSource: "https://docs.byteplus.com/en/docs/ModelArk/model-pricing", QuoteDate: "2026-10-17"},
 	{Model: "seedance-2.0-mini", Vendor: "", InputUSD: 4.375, OutputUSD: 4.375, Unverified: true, QuoteSource: "https://docs.byteplus.com/en/docs/ModelArk/model-pricing", QuoteDate: "2026-10-17"},
 
-	// Seedance 2.5 reports completion_tokens/total_tokens when the async task
-	// finishes, so it remains token-billed. $10.70/M is the no-video baseline;
-	// the Doubao task adaptor applies 6.40/10.70 when the request contains video.
-	// The doubao-prefixed name is retained as a compatibility alias.
-	// seedance 2.5 is billed PER SECOND of generated video, not per token. We
-	// sold it per token, which is not a wrong number so much as the wrong unit:
-	// there is nothing on the supplier side to compare $/1M tokens against.
-	// FlatKey's own console, read 2026-10-16 while signed in, prices it at
-	// $0.084 per second (its token "price" there is 37.5, which is FlatKey's
-	// NOT-PRICED sentinel and not a quote -- see supply/README.md).
-	//
-	// $0.105 leaves 20% at list and 5.9% at the 0.85 every customer group gets,
-	// which is the floor this catalog is held to.
-	{Model: "seedance-2.5", Vendor: "", PerCallUSD: 0.105, PriceUnit: "second", Unverified: true, QuoteSource: "https://console.flatkey.ai/available-models", QuoteDate: "2026-10-16"},
-	{Model: "doubao-seedance-2-5-260628", Vendor: "", PerCallUSD: 0.105, PriceUnit: "second", Unverified: true, QuoteSource: "https://console.flatkey.ai/available-models", QuoteDate: "2026-10-16"},
-	{Model: "dreamina-seedance-2-5-260628", Vendor: "", PerCallUSD: 0.105, PriceUnit: "second", Unverified: true, QuoteSource: "https://console.flatkey.ai/available-models", QuoteDate: "2026-10-16"},
+	// seedance 2.5 is billed PER SECOND of generated video, and the second's
+	// price depends on the output resolution. The October quote ($0.084/s off
+	// FlatKey's console, sold at $0.105) turned out to be the 480p price. On
+	// 2026-12-17 FlatKey's list was 480p $0.1028/s, 720p $0.23112/s and 1080p
+	// $0.56862/s. The row carries the 720p second; the sora adaptor multiplies
+	// it by the requested resolution (flatkeySeedanceResolutionRatio). Requests
+	// with a reference video may be cheaper upstream; they are billed as text.
+	{Model: "seedance-2.5", Vendor: "", PerCallUSD: 0.23112, PriceUnit: "second", Unverified: true, QuoteSource: "FlatKey list for a 720p 5 s task", QuoteDate: "2026-12-17"},
+	{Model: "doubao-seedance-2-5-260628", Vendor: "", PerCallUSD: 0.23112, PriceUnit: "second", Unverified: true, QuoteSource: "FlatKey list for a 720p 5 s task", QuoteDate: "2026-12-17"},
+	{Model: "dreamina-seedance-2-5-260628", Vendor: "", PerCallUSD: 0.23112, PriceUnit: "second", Unverified: true, QuoteSource: "FlatKey list for a 720p 5 s task", QuoteDate: "2026-12-17"},
 
 	// ---- unlisted vendor ----
 	{Model: "nano-banana-pro-preview", Vendor: "google", UpstreamModel: "gemini-3-pro-image", InputUSD: 2, OutputUSD: 120, CacheReadUSD: 0, CacheWriteUSD: 0},

@@ -105,6 +105,11 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 	if err != nil {
 		return nil
 	}
+	if isFlatkeySeedance(a.baseURL, info.UpstreamModelName) {
+		if ratios := flatkeySeedanceBillingRatios(c, req); ratios != nil {
+			return ratios
+		}
+	}
 
 	seconds, _ := strconv.Atoi(req.Seconds)
 	if seconds == 0 {
