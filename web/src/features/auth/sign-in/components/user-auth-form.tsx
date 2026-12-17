@@ -91,6 +91,9 @@ export function UserAuthForm({
     turnstileToken,
     setTurnstileToken,
     validateTurnstile,
+    turnstileWidgetKey,
+    resetTurnstile,
+    clearTurnstileToken,
   } = useTurnstile()
   const { handleLoginSuccess, redirectTo2FA } = useAuthRedirect()
   const setPending2FAFlowToken = useAuthStore(
@@ -202,6 +205,9 @@ export function UserAuthForm({
       toast.error(message)
     } finally {
       setIsLoading(false)
+      // The server spent this token whatever the outcome; retrying after a
+      // wrong password needs a fresh one.
+      resetTurnstile()
     }
   }
 
@@ -425,8 +431,10 @@ export function UserAuthForm({
             {isTurnstileEnabled && (
               <div className='mt-2'>
                 <Turnstile
+                  key={turnstileWidgetKey}
                   siteKey={turnstileSiteKey}
                   onVerify={setTurnstileToken}
+                  onExpire={clearTurnstileToken}
                 />
               </div>
             )}
