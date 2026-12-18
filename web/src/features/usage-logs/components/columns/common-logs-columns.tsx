@@ -39,9 +39,11 @@ import { tokenVendorKeyLabel } from '@/features/keys/lib/unifyapi-vendors'
 import { getUserAvatarFallback, getUserAvatarStyle } from '@/lib/avatar'
 import { formatBillingCurrencyFromUSD } from '@/lib/currency'
 import { formatLogQuota, formatTimestampToDate } from '@/lib/format'
+import { ROLE } from '@/lib/roles'
 import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
 
-import { LOG_TYPE_ALL_VALUE } from '../../constants'
+import { LOG_TYPE_ALL_VALUE, LOG_TYPE_ENUM } from '../../constants'
 import type { UsageLog } from '../../data/schema'
 import {
   formatModelName,
@@ -60,6 +62,7 @@ import {
 import type { LogOtherData } from '../../types'
 import { DetailsDialog } from '../dialogs/details-dialog'
 import { LogCostDisplay } from '../log-cost-display'
+import { LogProfitCell } from '../log-profit-cell'
 import { ModelBadge } from '../model-badge'
 import { TimingMetricsCell, StreamTpsCell } from '../timing-metrics-cell'
 import { useUsageLogsContext } from '../usage-logs-provider'
@@ -286,6 +289,9 @@ function buildTypeDetailSegments(
 
 export function useCommonLogsColumns(isAdmin: boolean): ColumnDef<UsageLog>[] {
   const { t } = useTranslation()
+  const isRoot = useAuthStore(
+    (state) => state.auth.user?.role === ROLE.SUPER_ADMIN
+  )
   const columns: ColumnDef<UsageLog>[] = [
     {
       accessorKey: 'created_at',
@@ -603,6 +609,19 @@ export function useCommonLogsColumns(isAdmin: boolean): ColumnDef<UsageLog>[] {
     },
     size: 160,
   })
+  // UNIFYAPI-FORK: earned or lost per request, root only (the server
+  // strips the figures for everyone else).
+  const profitColumn: ColumnDef<UsageLog> = {
+    id: 'profit',
+    header: t('Profit'),
+    cell: ({ row }) => {
+      const log = row.original
+      if (log.type !== LOG_TYPE_ENUM.CONSUME) return null
+      const other = parseLogOther(log.other)
+      return <LogProfitCell profit={other?.admin_info?.profit} />
+    },
+    meta: { label: t('Profit') },
+  }
   columns.push(
     {
       accessorKey: 'model_name',
@@ -707,6 +726,7 @@ export function useCommonLogsColumns(isAdmin: boolean): ColumnDef<UsageLog>[] {
         return <LogCostDisplay quota={quota} other={other} />
       },
     },
+    ...(isAdmin && isRoot ? [profitColumn] : []),
 
     {
       accessorKey: 'use_time',

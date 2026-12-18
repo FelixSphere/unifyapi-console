@@ -141,6 +141,8 @@ export interface LogOtherData {
       original: number
       clamped: number
     }
+    // UNIFYAPI-FORK: earned or lost on this request, root only.
+    profit?: LogProfit
   }
   // Language-independent operation descriptor (audit/login logs).
   // Frontend renders localized content from action + params via i18n templates.
@@ -413,4 +415,16 @@ export interface UserInfo {
   aff_count?: number
   aff_quota?: number
   remark?: string
+}
+
+// UNIFYAPI-FORK: other.admin_info.profit, written at settlement
+// (service/unifyapi_log_profit.go). Quota units, like logs.quota.
+export interface LogProfit {
+  cost_quota?: number
+  charged_quota?: number
+  profit_quota?: number
+  cost_ratio?: number
+  cost_ratio_source?: 'model' | 'channel' | string
+  sell_ratio?: number
+  promotional?: boolean
 }

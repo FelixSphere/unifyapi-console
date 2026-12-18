@@ -528,13 +528,28 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 	// UNIFYAPI-FORK: this row is what the client received. See unifyapi_sla_outcome.go.
 	attachSLAOutcome(ctx, other)
 
+	chargedQuota := CustomerChargeQuota(relayInfo, summary.Quota, other)
+	// UNIFYAPI-FORK: root-only earned/lost figures. See unifyapi_log_profit.go.
+	if summary.hasBillableUsage() {
+		attachRequestProfit(other, requestProfitInput{
+			ChannelId:            relayInfo.ChannelId,
+			ModelName:            summary.ModelName,
+			UserGroup:            relayInfo.UserGroup,
+			GroupRatio:           summary.GroupRatio,
+			GrossQuota:           summary.Quota,
+			ChargedQuota:         chargedQuota,
+			Promotional:          relayInfo.BillingSource == BillingSourcePromotional,
+			QuotaAtGroupRatioOne: textQuotaAtGroupRatioOne(ctx, relayInfo, billingUsage, tieredBillingApplied, tieredResult),
+		})
+	}
+
 	model.RecordConsumeLog(ctx, relayInfo.UserId, model.RecordConsumeLogParams{
 		ChannelId:        relayInfo.ChannelId,
 		PromptTokens:     summary.PromptTokens,
 		CompletionTokens: summary.CompletionTokens,
 		ModelName:        logModel,
 		TokenName:        summary.TokenName,
-		Quota:            CustomerChargeQuota(relayInfo, summary.Quota, other),
+		Quota:            chargedQuota,
 		Content:          logContent,
 		TokenId:          relayInfo.TokenId,
 		UseTimeSeconds:   int(summary.UseTimeSeconds),

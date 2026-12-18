@@ -5630,6 +5630,9 @@
     "Highest priority for this group and model: carries the traffic": "Priorité la plus haute pour ce groupe et ce modèle : porte le trafic",
     "Tried only after the primary route fails": "Essayée seulement après l'échec de la route principale",
     "Primary": "Principale",
-    "{{count}} on the primary route": "{{count}} sur la route principale"
+    "{{count}} on the primary route": "{{count}} sur la route principale",
+    "Charged": "Facturé",
+    "{{ratio}} of list": "{{ratio}} du prix catalogue",
+    "Paid with promotional credit: no cash charged": "Payé avec un crédit promotionnel : aucun paiement en espèces"
   }
 }
