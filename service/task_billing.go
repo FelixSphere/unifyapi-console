@@ -52,11 +52,23 @@ func LogTaskConsumption(c *gin.Context, info *relaycommon.RelayInfo) {
 		other["upstream_model_name"] = info.UpstreamModelName
 	}
 	attachQuotaSaturation(c, info, other)
+	chargedQuota := CustomerChargeQuota(info, info.PriceData.Quota, other)
+	// UNIFYAPI-FORK: root-only earned/lost figures. See unifyapi_log_profit.go.
+	attachRequestProfit(other, requestProfitInput{
+		ChannelId:            info.ChannelId,
+		ModelName:            info.OriginModelName,
+		UserGroup:            info.UserGroup,
+		GroupRatio:           info.PriceData.GroupRatioInfo.GroupRatio,
+		GrossQuota:           info.PriceData.Quota,
+		ChargedQuota:         chargedQuota,
+		Promotional:          info.BillingSource == BillingSourcePromotional,
+		QuotaAtGroupRatioOne: taskQuotaAtGroupRatioOne(info),
+	})
 	model.RecordConsumeLog(c, info.UserId, model.RecordConsumeLogParams{
 		ChannelId: info.ChannelId,
 		ModelName: info.OriginModelName,
 		TokenName: tokenName,
-		Quota:     CustomerChargeQuota(info, info.PriceData.Quota, other),
+		Quota:     chargedQuota,
 		Content:   logContent,
 		TokenId:   info.TokenId,
 		Group:     CustomerGroupForLog(info, other),
@@ -287,11 +299,17 @@ func RecalculateTaskQuota(ctx context.Context, task *model.Task, actualQuota int
 	other["task_id"] = task.TaskID
 	other["pre_consumed_quota"] = preConsumedQuota
 	other["actual_quota"] = actualQuota
+	grossLogQuota := logQuota
 	if taskIsPromotional(task) {
 		other["promotional"] = true
 		other["promotional_quota"] = logQuota
 		other["credit_reservation_id"] = task.PrivateData.CreditReservationId
 		logQuota = 0
+	}
+	// UNIFYAPI-FORK: root-only earned/lost figures for the extra charge. A
+	// refund row carries none. See unifyapi_log_profit.go.
+	if logType == model.LogTypeConsume {
+		attachTaskDeltaProfit(other, task, grossLogQuota, logQuota)
 	}
 	for _, clamp := range clamps {
 		attachQuotaSaturationToOther(other, clamp)

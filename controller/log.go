@@ -27,6 +27,10 @@ func GetAllLogs(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	// UNIFYAPI-FORK: upstream cost is root-only. See model/unifyapi_log_profit.go.
+	if c.GetInt("role") < common.RoleRootUser {
+		model.StripLogProfit(logs)
+	}
 	pageInfo.SetTotal(int(total))
 	pageInfo.SetItems(logs)
 	common.ApiSuccess(c, pageInfo)
