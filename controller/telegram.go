@@ -48,14 +48,14 @@ var (
 func TelegramBindStart(c *gin.Context) {
 	if !common.TelegramOAuthEnabled {
 		c.JSON(http.StatusOK, gin.H{
-			"message": "管理员未开启通过 Telegram 登录以及注册",
+			"message": "sign-in and sign-up with Telegram are not enabled by the administrator",
 			"success": false,
 		})
 		return
 	}
 	identity, ok := middleware.GetSessionAuthIdentity(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "message": "未登录"})
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "message": "not signed in"})
 		return
 	}
 	expiresAt := time.Now().Add(telegramBindFlowTTL)
@@ -236,7 +236,7 @@ func telegramBindFailure(c *gin.Context, errorCode string) {
 func TelegramLogin(c *gin.Context) {
 	if !common.TelegramOAuthEnabled {
 		c.JSON(200, gin.H{
-			"message": "管理员未开启通过 Telegram 登录以及注册",
+			"message": "sign-in and sign-up with Telegram are not enabled by the administrator",
 			"success": false,
 		})
 		return
@@ -246,7 +246,7 @@ func TelegramLogin(c *gin.Context) {
 	if err != nil {
 		common.SysLog("TelegramLogin authorization failed: " + err.Error())
 		c.JSON(200, gin.H{
-			"message": "无效的请求",
+			"message": "invalid request",
 			"success": false,
 		})
 		return
@@ -263,7 +263,7 @@ func TelegramLogin(c *gin.Context) {
 	if err := claimTelegramAuthorization(params, time.Now()); err != nil {
 		common.SysLog("TelegramLogin assertion replay rejected: " + err.Error())
 		c.JSON(http.StatusForbidden, gin.H{
-			"message": "该登录凭据已被使用",
+			"message": "this sign-in credential has already been used",
 			"success": false,
 		})
 		return

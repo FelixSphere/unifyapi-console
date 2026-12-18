@@ -91,7 +91,7 @@ func runMidjourneyTaskUpdateOnce(ctx context.Context, report func(processed, tot
 		if err != nil {
 			logger.LogError(ctx, fmt.Sprintf("CacheGetChannel: %v", err))
 			err := model.MjBulkUpdate(taskIds, map[string]any{
-				"fail_reason": fmt.Sprintf("获取渠道信息失败，请联系管理员，渠道ID：%d", channelId),
+				"fail_reason": fmt.Sprintf("failed to load the channel for this task (channel ID %d); please contact the administrator", channelId),
 				"status":      "FAILURE",
 				"progress":    "100%",
 			})
@@ -160,7 +160,7 @@ func runMidjourneyTaskUpdateOnce(ctx context.Context, report func(processed, tot
 			useTime := (time.Now().UnixNano() / int64(time.Millisecond)) - task.SubmitTime
 			// 如果时间超过一小时，且进度不是100%，则认为任务失败
 			if useTime > 3600000 && task.Progress != "100%" {
-				responseItem.FailReason = "上游任务超时（超过1小时）"
+				responseItem.FailReason = "the upstream task timed out (no result after 1 hour)"
 				responseItem.Status = "FAILURE"
 			}
 			if !checkMjTaskNeedUpdate(task, responseItem) {
@@ -226,7 +226,7 @@ func runMidjourneyTaskUpdateOnce(ctx context.Context, report func(processed, tot
 					Quota:     task.Quota,
 					Other: map[string]interface{}{
 						"task_id": task.MjId,
-						"reason":  "构图失败",
+						"reason":  "image generation failed",
 					},
 				})
 			}

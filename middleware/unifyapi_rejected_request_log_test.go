@@ -158,7 +158,7 @@ func TestAnIPAllowListRefusalIsInTheKeyOwnersLog(t *testing.T) {
 	assert.NotZero(t, row.TokenId)
 	assert.Equal(t, 0, row.Quota, "a refusal is never billed")
 	assert.Equal(t, 0, row.ChannelId)
-	assert.Equal(t, "您的 IP 不在令牌允许访问的列表中 (client IP: "+rejectedLogStrangerIP+")", row.Content)
+	assert.Equal(t, "your IP address is not in this API key's IP allowlist; call from an allowed address or edit the allowlist in the console (client IP: "+rejectedLogStrangerIP+")", row.Content)
 	assert.Equal(t, rejectedLogStrangerIP, row.Ip)
 	assert.NotEmpty(t, row.RequestId)
 	assert.NotContains(t, row.Content+row.Other, rejectedLogFencedKey, "the key is never written")
