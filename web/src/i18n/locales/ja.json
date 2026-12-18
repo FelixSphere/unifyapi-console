@@ -5630,6 +5630,9 @@
     "Highest priority for this group and model: carries the traffic": "このグループ×モデルの最優先：トラフィックはここを通ります",
     "Tried only after the primary route fails": "主経路が失敗した後にのみ試行",
     "Primary": "主経路",
-    "{{count}} on the primary route": "主経路で {{count}} 件"
+    "{{count}} on the primary route": "主経路で {{count}} 件",
+    "Charged": "請求額",
+    "{{ratio}} of list": "定価の {{ratio}}",
+    "Paid with promotional credit: no cash charged": "プロモーションクレジットで支払い：現金の請求なし"
   }
 }

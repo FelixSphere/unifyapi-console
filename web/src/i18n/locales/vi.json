@@ -5630,6 +5630,9 @@
     "Highest priority for this group and model: carries the traffic": "Ưu tiên cao nhất cho nhóm và mô hình này: mang lưu lượng",
     "Tried only after the primary route fails": "Chỉ thử sau khi tuyến chính lỗi",
     "Primary": "Chính",
-    "{{count}} on the primary route": "{{count}} trên tuyến chính"
+    "{{count}} on the primary route": "{{count}} trên tuyến chính",
+    "Charged": "Đã tính phí",
+    "{{ratio}} of list": "{{ratio}} giá niêm yết",
+    "Paid with promotional credit: no cash charged": "Thanh toán bằng tín dụng khuyến mãi: không thu tiền mặt"
   }
 }

@@ -5700,6 +5700,9 @@
     "Highest priority for this group and model: carries the traffic": "Highest priority for this group and model: carries the traffic",
     "Tried only after the primary route fails": "Tried only after the primary route fails",
     "Primary": "Primary",
-    "{{count}} on the primary route": "{{count}} on the primary route"
+    "{{count}} on the primary route": "{{count}} on the primary route",
+    "Charged": "Charged",
+    "{{ratio}} of list": "{{ratio}} of list",
+    "Paid with promotional credit: no cash charged": "Paid with promotional credit: no cash charged"
   }
 }

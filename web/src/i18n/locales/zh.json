@@ -5704,6 +5704,9 @@
     "Highest priority for this group and model: carries the traffic": "该分组×模型的最高优先级：流量走这条",
     "Tried only after the primary route fails": "只在主线路失败后才会尝试",
     "Primary": "主线路",
-    "{{count}} on the primary route": "主线路 {{count}} 项"
+    "{{count}} on the primary route": "主线路 {{count}} 项",
+    "Charged": "收费",
+    "{{ratio}} of list": "标价的 {{ratio}}",
+    "Paid with promotional credit: no cash charged": "使用推广额度支付：未收取现金"
   }
 }
