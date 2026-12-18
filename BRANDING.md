@@ -1204,3 +1204,49 @@ affiliate transfer, hard delete), `model/utils.go` (batch flush),
 `model/credit_pool.go`, `model/credit_share_payout.go`,
 `model/compute_hold.go`, `model/settlement_outbox.go`,
 `model/binance_pay.go`, `model/operator_grant.go`.
+
+### Profit per request in the admin usage log (unreleased)
+
+Operator request 2026-12-17: every billed request in the admin usage log
+shows what it earned or lost. Read only: billing and routing are untouched.
+
+- **Written at settlement** under `other.admin_info.profit` on the consume
+  log (`service/unifyapi_log_profit.go`): `cost_quota`, `charged_quota`
+  (= `logs.quota`), `profit_quota` = charged - cost, `cost_ratio` and its
+  `cost_ratio_source` ("model" or "channel"), `sell_ratio`, and
+  `promotional` when the request was paid from promotional credit (charged
+  is then 0). Stored once, so a later change to a channel's cost ratio does
+  not rewrite history; rows written before this have no figures.
+- **Cost** uses the channel margin view's prices on the request's own
+  quantity. With Q the request priced at group ratio 1: cost = Q / basis x
+  `ChannelCostRatio`, where basis is the global `ModelDiscount` (baked into
+  model ratios, per-call prices and tiered expressions) or 1 under a
+  negotiated `GroupModelDiscount`, whose price is rebuilt at list. Q is the
+  gross charge / group ratio, exact because the group ratio is the last
+  multiplier in every price formula; for a free group (ratio 0) the text
+  path re-runs the price at ratio 1 and the task path re-applies the
+  per-call price and its ratios, so a free request records its cost as a
+  loss. The cost ratio is `LookupChannelModelCost` on the channel that served
+  the request (the one the row is logged under, after any retry); none
+  registered writes nothing, never a cost of 0.
+- **Paths**: `PostTextConsumeQuota` (chat, responses, Claude, Gemini,
+  embeddings, rerank, image generation), task submit
+  (`LogTaskConsumption`) and a task's extra charge after it finishes
+  (`RecalculateTaskQuota`). Not covered: audio (`PostAudioConsumeQuota`),
+  realtime (`PostWssConsumeQuota`), Midjourney, violation fees and refund rows.
+- **Who sees it**: root only. `formatUserLogs` drops all of `admin_info` for
+  customers; `GET /api/log/` (AdminAuth) drops `admin_info.profit` for an
+  admin who is not root, as `/api/channel/margins` is RootAuth.
+- **Page**: a root-only "Profit" column after "Cost" in the common usage
+  log, red for a loss and amber under half a point; hover shows the supplier
+  cost, the charge (each with its fraction of list) and the margin
+  percentage. A row without figures shows "—".
+
+New files: `service/unifyapi_log_profit.go`, `model/unifyapi_log_profit.go`,
+`web/src/features/usage-logs/lib/log-profit.ts`,
+`web/src/features/usage-logs/components/log-profit-cell.tsx`. Touch points in
+upstream files, all marked `UNIFYAPI-FORK`: `service/text_quota.go`,
+`service/task_billing.go`, `controller/log.go`, and in `web/`
+`features/usage-logs/types.ts`,
+`components/columns/common-logs-columns.tsx` and all seven locale files
+(three strings). No schema change.
