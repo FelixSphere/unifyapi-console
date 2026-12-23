@@ -30,6 +30,7 @@ import {
   getApiKeyFormDefaultValues,
   getApiKeyFormSchema,
   parseTokenVendors,
+  toggleAllTokenVendors,
   toggleTokenVendor,
   tokenVendorKeyLabel,
   transformFormDataToPayload,
@@ -69,6 +70,14 @@ describe('multi-vendor API keys', () => {
     assert.equal(toggleTokenVendor(ALL_MODELS_VENDOR, 'zai'), 'zai')
     assert.equal(toggleTokenVendor(ALL_MODELS_VENDOR, ALL_MODELS_VENDOR), '')
     assert.equal(toggleTokenVendor('google', 'google'), '')
+  })
+
+  test('select all picks every vendor; again clears them', () => {
+    const offered = ['zai', 'anthropic', 'google', 'openai']
+    const all = toggleAllTokenVendors('zai', offered)
+    assert.equal(all, 'anthropic,google,openai,zai')
+    assert.equal(toggleAllTokenVendors(all, offered), '')
+    assert.equal(toggleAllTokenVendors(ALL_MODELS_VENDOR, offered), all)
   })
 
   test('a multi-vendor key is labelled by every vendor in picker order', () => {

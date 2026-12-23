@@ -9,6 +9,7 @@ Fork changes are catalogued in BRANDING.md (AGPLv3 s.7(c) change marking).
 package controller
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -139,14 +140,36 @@ func TestAnExistingKeyCannotBecomeMultiVendor(t *testing.T) {
 	assert.Equal(t, "zai", vendorOf(multi.Id))
 }
 
-// tokens.vendor stays varchar(64) (no schema change for existing keys), so a
-// list that would not fit is refused rather than truncated.
-func TestAVendorListLongerThanTheColumnIsRefused(t *testing.T) {
+// tokens.vendor holds every vendor at once (operator, 2026-12-23: a customer
+// wants one key for everything), and a list too long for the column is still
+// refused rather than truncated.
+func TestOneKeyHoldsEveryVendorAndAnOverlongListIsRefused(t *testing.T) {
 	require.NoError(t, i18n.Init())
 	db := setupTokenControllerTestDB(t)
+
+	every := service.FormatTokenVendors([]string{
+		"alibaba", "anthropic", "anthropic-cvp", "bytedance", "deepseek", "google",
+		"minimax", "moonshotai", "openai", "typesafe", "xai", "zai",
+	})
+	for _, id := range service.ParseTokenVendors(every) {
+		_, known := service.LookupTokenVendor(id)
+		require.True(t, known, "%s must be a picker vendor", id)
+	}
 	ctx, response := tokenVendorContext(t, http.MethodPost, map[string]any{
-		"name": "too-many", "expired_time": -1, "unlimited_quota": true,
-		"vendor": "alibaba,anthropic,bytedance,deepseek,google,minimax,moonshotai,openai,typesafe,xai,zai",
+		"name": "every", "expired_time": -1, "unlimited_quota": true, "vendor": every,
+	}, "Kingdee")
+	ctx.Set("role", common.RoleAdminUser)
+	AddToken(ctx)
+	require.True(t, response().Success)
+	vendor, _ := storedVendorOf(t, db, "every")
+	assert.Equal(t, every, vendor, "stored whole, not truncated")
+
+	overlong := ""
+	for i := 0; len(overlong) <= service.TokenVendorListMaxLength; i++ {
+		overlong += fmt.Sprintf("vendor%03d,", i)
+	}
+	ctx, response = tokenVendorContext(t, http.MethodPost, map[string]any{
+		"name": "too-many", "expired_time": -1, "unlimited_quota": true, "vendor": overlong,
 	}, "Kingdee")
 	ctx.Set("role", common.RoleAdminUser)
 	AddToken(ctx)
@@ -155,15 +178,4 @@ func TestAVendorListLongerThanTheColumnIsRefused(t *testing.T) {
 	assert.Contains(t, decoded.Message, "Too many vendors")
 	_, found := storedVendorOf(t, db, "too-many")
 	assert.False(t, found)
-
-	fits := "anthropic,google,openai,zai"
-	require.LessOrEqual(t, len(fits), service.TokenVendorListMaxLength)
-	ctx, response = tokenVendorContext(t, http.MethodPost, map[string]any{
-		"name": "fits", "expired_time": -1, "unlimited_quota": true, "vendor": fits,
-	}, "Kingdee")
-	ctx.Set("role", common.RoleAdminUser)
-	AddToken(ctx)
-	require.True(t, response().Success)
-	vendor, _ := storedVendorOf(t, db, "fits")
-	assert.Equal(t, fits, vendor)
 }
