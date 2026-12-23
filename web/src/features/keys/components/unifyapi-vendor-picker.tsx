@@ -33,6 +33,7 @@ import {
   ALL_MODELS_VENDOR,
   formatVendorDiscount,
   parseTokenVendors,
+  toggleAllTokenVendors,
   toggleTokenVendor,
   tokenVendorName,
 } from '../lib/unifyapi-vendors'
@@ -215,6 +216,26 @@ export function VendorPicker(props: VendorPickerProps) {
       role={multiple ? 'group' : 'radiogroup'}
       className='flex flex-col gap-2.5'
     >
+      {multiple && props.vendors.length > 1 && (
+        <div className='flex justify-end'>
+          <button
+            type='button'
+            className='text-primary text-sm font-medium hover:underline'
+            onClick={() =>
+              props.onValueChange(
+                toggleAllTokenVendors(
+                  props.value,
+                  props.vendors.map((vendor) => vendor.id)
+                )
+              )
+            }
+          >
+            {props.vendors.every((vendor) => selected.includes(vendor.id))
+              ? t('Clear all')
+              : t('Select all')}
+          </button>
+        </div>
+      )}
       {props.vendors.map((vendor) => (
         <VendorCard
           key={vendor.id}
