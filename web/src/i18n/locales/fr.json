@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Auto refresh: off": "Actualisation auto : désactivée",
+    "Auto refresh: every {{count}}s": "Actualisation auto : toutes les {{count}} s",
+    "Auto refresh: every {{count}} min": "Actualisation auto : toutes les {{count}} min",
     "Cookie notice": "Avis sur les cookies",
     "We use required, functional, and advertising cookies. Reject to keep only essential cookies. See our": "Nous utilisons des cookies nécessaires, fonctionnels et publicitaires. Refusez pour ne conserver que les cookies essentiels. Consultez notre",
     "Reject cookies": "Refuser les cookies",

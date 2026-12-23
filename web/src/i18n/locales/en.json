@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Auto refresh: off": "Auto refresh: off",
+    "Auto refresh: every {{count}}s": "Auto refresh: every {{count}}s",
+    "Auto refresh: every {{count}} min": "Auto refresh: every {{count}} min",
     "At least 8 characters.": "At least 8 characters.",
     "By signing up you agree to the": "By signing up you agree to the",
     "Cookie notice": "Cookie notice",

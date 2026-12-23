@@ -37,6 +37,8 @@ import { Input } from '@/components/ui/input'
 import { useMediaQuery } from '@/hooks'
 import { cn } from '@/lib/utils'
 
+import { AutoRefreshSelect } from './unifyapi-auto-refresh-select'
+
 interface LogsFilterToolbarProps<TData> {
   table: Table<TData>
   primaryFilters: ReactNode
@@ -171,6 +173,7 @@ export function LogsFilterToolbar<TData>(props: LogsFilterToolbarProps<TData>) {
                 />
               </Button>
               {props.actionStart}
+              <AutoRefreshSelect />
               <DrawerTrigger asChild>
                 <Button
                   type='button'
@@ -270,6 +273,7 @@ export function LogsFilterToolbar<TData>(props: LogsFilterToolbarProps<TData>) {
         {props.stats}
         <div className='ms-auto flex flex-wrap items-center justify-end gap-1.5 sm:gap-2'>
           {props.actionStart}
+          <AutoRefreshSelect />
           <Button
             type='button'
             variant='outline'
