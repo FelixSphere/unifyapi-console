@@ -36,7 +36,9 @@ import {
   type AutoRefreshSeconds,
 } from '../lib/unifyapi-auto-refresh'
 
-export function AutoRefreshSelect() {
+// compact is the phone toolbar: icon only, the size of the buttons beside it,
+// so the row keeps its width (the labelled trigger pushed it off-screen).
+export function AutoRefreshSelect(props: { compact?: boolean }) {
   const { t } = useTranslation()
   const seconds = useLogsAutoRefresh((s) => s.seconds)
   const setSeconds = useLogsAutoRefresh((s) => s.setSeconds)
@@ -57,8 +59,14 @@ export function AutoRefreshSelect() {
       }}
     >
       <SelectTrigger
-        aria-label={t('Auto refresh')}
-        className={cn('h-8 gap-1.5 text-sm', seconds > 0 && 'text-primary')}
+        size={props.compact ? 'sm' : 'default'}
+        aria-label={props.compact ? label(seconds) : t('Auto refresh')}
+        className={cn(
+          'h-8 gap-1.5 text-sm',
+          props.compact &&
+            'size-7 justify-center border-0 p-0 [&>svg:last-child]:hidden',
+          seconds > 0 && 'text-primary'
+        )}
       >
         <RefreshCw
           className={cn(
@@ -66,7 +74,9 @@ export function AutoRefreshSelect() {
             seconds > 0 && 'animate-[spin_3s_linear_infinite]'
           )}
         />
-        <SelectValue>{label(seconds)}</SelectValue>
+        <SelectValue className={cn(props.compact && 'sr-only')}>
+          {label(seconds)}
+        </SelectValue>
       </SelectTrigger>
       <SelectContent alignItemWithTrigger={false}>
         <SelectGroup>

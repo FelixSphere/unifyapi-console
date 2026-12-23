@@ -173,7 +173,7 @@ export function LogsFilterToolbar<TData>(props: LogsFilterToolbarProps<TData>) {
                 />
               </Button>
               {props.actionStart}
-              <AutoRefreshSelect />
+              <AutoRefreshSelect compact />
               <DrawerTrigger asChild>
                 <Button
                   type='button'
