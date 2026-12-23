@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Auto refresh: off": "Tự động làm mới: tắt",
+    "Auto refresh: every {{count}}s": "Tự động làm mới: mỗi {{count}} giây",
+    "Auto refresh: every {{count}} min": "Tự động làm mới: mỗi {{count}} phút",
     "Cookie notice": "Thông báo cookie",
     "We use required, functional, and advertising cookies. Reject to keep only essential cookies. See our": "Chúng tôi sử dụng cookie bắt buộc, chức năng và quảng cáo. Từ chối để chỉ giữ lại cookie thiết yếu. Xem",
     "Reject cookies": "Từ chối cookie",

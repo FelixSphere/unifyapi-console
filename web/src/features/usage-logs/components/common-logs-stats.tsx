@@ -26,6 +26,11 @@ import { cn } from '@/lib/utils'
 
 import { getLogStats, getUserLogStats } from '../api'
 import { DEFAULT_LOG_STATS } from '../constants'
+import {
+  autoRefreshInterval,
+  useLogsAutoRefresh,
+  withLiveEndTime,
+} from '../lib/unifyapi-auto-refresh'
 import { buildApiParams } from '../lib/utils'
 import { useLogsViewScope, useUsageLogsContext } from './usage-logs-provider'
 
@@ -53,13 +58,15 @@ export function CommonLogsStats() {
   const searchParams = route.useSearch()
   const { sensitiveVisible } = useUsageLogsContext()
 
+  const autoRefreshSeconds = useLogsAutoRefresh((s) => s.seconds)
+
   const { data: stats, isLoading } = useQuery({
     queryKey: ['usage-logs-stats', isAdmin, searchParams],
     queryFn: async () => {
       const params = buildApiParams({
         page: 1,
         pageSize: 1,
-        searchParams,
+        searchParams: withLiveEndTime(searchParams, autoRefreshSeconds),
         columnFilters: [],
         isAdmin,
       })
@@ -72,6 +79,7 @@ export function CommonLogsStats() {
         ? result.data || DEFAULT_LOG_STATS
         : DEFAULT_LOG_STATS
     },
+    refetchInterval: autoRefreshInterval(autoRefreshSeconds),
     placeholderData: (previousData) => previousData,
   })
 

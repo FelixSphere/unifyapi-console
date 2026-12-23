@@ -38,6 +38,11 @@ import {
 } from '../constants'
 import { useColumnsByCategory } from '../lib/columns'
 import { parseLogOther } from '../lib/format'
+import {
+  autoRefreshInterval,
+  useLogsAutoRefresh,
+  withLiveEndTime,
+} from '../lib/unifyapi-auto-refresh'
 import { fetchLogsByCategory } from '../lib/utils'
 import type { LogCategory } from '../types'
 import { CommonLogsFilterBar } from './common-logs-filter-bar'
@@ -116,6 +121,8 @@ export function UsageLogsTable({ logCategory }: UsageLogsTableProps) {
     ],
   })
 
+  const autoRefreshSeconds = useLogsAutoRefresh((s) => s.seconds)
+
   const { data, isLoading, isFetching } = useQuery({
     queryKey: [
       'logs',
@@ -133,7 +140,7 @@ export function UsageLogsTable({ logCategory }: UsageLogsTableProps) {
         isAdmin,
         page: pagination.pageIndex + 1,
         pageSize: pagination.pageSize,
-        searchParams,
+        searchParams: withLiveEndTime(searchParams, autoRefreshSeconds),
         columnFilters,
       })
 
@@ -144,6 +151,7 @@ export function UsageLogsTable({ logCategory }: UsageLogsTableProps) {
 
       return result.data || DEFAULT_LOGS_DATA
     },
+    refetchInterval: autoRefreshInterval(autoRefreshSeconds),
     placeholderData: (previousData, previousQuery) => {
       if (previousQuery?.queryKey[1] === logCategory) {
         return previousData
