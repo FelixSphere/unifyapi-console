@@ -31,10 +31,12 @@ type Token struct {
 	AutoGroups         string         `json:"-" gorm:"type:text"`
 	DeletedAt          gorm.DeletedAt `gorm:"index"`
 
-	// UNIFYAPI-FORK: the one model vendor this key may call; "" for keys made
-	// before vendor-scoped keys, and for the all-models keys of
-	// service.TokenVendorExemptGroup. See service/unifyapi_token_vendor.go.
-	Vendor string `json:"vendor" gorm:"type:varchar(64);default:''"`
+	// UNIFYAPI-FORK: the model vendors this key may call, sorted and joined by
+	// commas ("google,zai"); "" for keys made before vendor-scoped keys, and
+	// for the all-models keys of service.TokenVendorExemptGroup. See
+	// service/unifyapi_token_vendor.go. 255 holds every vendor at once (about
+	// 100 characters today); it was 64 while a key held one.
+	Vendor string `json:"vendor" gorm:"type:varchar(255);default:''"`
 }
 
 func (token *Token) GetAutoGroups() ([]string, error) {

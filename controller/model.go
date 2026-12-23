@@ -239,7 +239,7 @@ func ListModels(c *gin.Context, modelType int) {
 			tokenModelLimit = map[string]bool{}
 		}
 	}
-	// UNIFYAPI-FORK: a vendor key lists only its vendor's models.
+	// UNIFYAPI-FORK: a vendor key lists only its vendors' models.
 	tokenVendor := common.GetContextKeyString(c, constant.ContextKeyTokenVendor)
 	models := service.GetGroupsEnabledModels(ownerGroups)
 	for _, modelName := range models {

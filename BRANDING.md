@@ -888,6 +888,23 @@ group picker shows only for admins or when there is a choice), key list
 (vendor column), `api.ts`, `types.ts`, `lib/api-key-form.ts`, the usage-log
 token cell and all seven locale files.
 
+#### Several vendors on one key (unreleased)
+
+Operator decision 2026-12-23: a key may hold several vendors (Kingdee calls
+GLM and Gemini on one key). `tokens.vendor` stores them sorted, deduplicated
+and joined by commas (`service.FormatTokenVendors`), so `"zai"` written before
+is already a list of one and `""` still means all models; no row is rewritten.
+The column is widened to varchar(255) by AutoMigrate (a list of every vendor is
+about 100 characters). A request is allowed when the model's one vendor is any
+of the key's; the 403 names all of them. Billing is unchanged: the price is
+group x model and never reads the key's vendors. Anthropic and Anthropic CVP
+may share a key because no model belongs to both
+(`TestAnthropicAndAnthropicCVPNeverClaimTheSameModel`). On create every vendor
+must be routable for the group; on update only the vendors a request adds are
+checked. In `web/` the picker cards are checkboxes; the all-models card stays
+exclusive. Touch points: the files above, plus three changed strings in all
+seven web locales and two backend messages.
+
 ### Channel settings per model (unreleased)
 
 Operator decision 2026-12-11: channels are merged into one per customer x

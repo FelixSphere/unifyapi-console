@@ -72,16 +72,21 @@ func tokenVendorIsAvailable(c *gin.Context, userGroup, vendor string) bool {
 	return false
 }
 
-// resolveTokenVendor decides the vendor a create or an update leaves on a key.
-// On update a request that names no vendor keeps the current one, so a key made
-// before vendors existed can still be renamed without being migrated.
+// resolveTokenVendor decides the vendors a create or an update leaves on a key.
+// requested is one vendor id or several joined by commas; the key stores them
+// as service.FormatTokenVendors spells them. On update a request that names no
+// vendor keeps the current ones, so a key made before vendors existed can still
+// be renamed without being migrated. Every vendor a request adds must be one
+// the login may bind; a vendor the key already holds is kept even if it has
+// since stopped routing for the group, as a single-vendor key always was, and
+// dropping a vendor only narrows the key.
 func resolveTokenVendor(c *gin.Context, userGroup string, creating bool, current string, requested *string) (string, bool) {
 	if requested == nil && !creating {
 		return current, true
 	}
 	vendor := ""
 	if requested != nil {
-		vendor = *requested
+		vendor = service.FormatTokenVendors(service.ParseTokenVendors(*requested))
 	}
 	if vendor == "" {
 		if !creating && current == "" {
@@ -93,12 +98,20 @@ func resolveTokenVendor(c *gin.Context, userGroup string, creating bool, current
 		}
 		return "", true
 	}
-	if !creating && vendor == current {
-		return current, true
+	held := make(map[string]bool)
+	if !creating {
+		for _, id := range service.ParseTokenVendors(current) {
+			held[id] = true
+		}
 	}
-	if !tokenVendorIsAvailable(c, userGroup, vendor) {
-		common.ApiErrorI18n(c, i18n.MsgTokenVendorUnavailable, map[string]any{"Vendor": vendor})
-		return "", false
+	for _, id := range service.ParseTokenVendors(vendor) {
+		if held[id] {
+			continue
+		}
+		if !tokenVendorIsAvailable(c, userGroup, id) {
+			common.ApiErrorI18n(c, i18n.MsgTokenVendorUnavailable, map[string]any{"Vendor": id})
+			return "", false
+		}
 	}
 	return vendor, true
 }
