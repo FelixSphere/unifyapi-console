@@ -19,7 +19,8 @@ For commercial licensing, please contact support@quantumnous.com
 // UNIFYAPI-FORK: the vendor picker of vendor-scoped API keys. One card per
 // vendor: its mark and name, the customer's own price for it as the headline,
 // and its newest models (the server sends them newest first) with the rest
-// one click away.
+// one click away. A key may hold several vendors, so the cards are checkboxes;
+// the all-models card, offered only to the exempt group, excludes the others.
 import { Check, ChevronDown, Layers } from 'lucide-react'
 import { useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -29,6 +30,8 @@ import { cn } from '@/lib/utils'
 import {
   ALL_MODELS_VENDOR,
   formatVendorDiscount,
+  parseTokenVendors,
+  toggleTokenVendor,
   tokenVendorName,
 } from '../lib/unifyapi-vendors'
 import type { TokenVendorOffer } from '../types'
@@ -39,8 +42,9 @@ const MODELS_SHOWN = 3
 type VendorPickerProps = {
   vendors: TokenVendorOffer[]
   allModelsAllowed: boolean
+  // One vendor id, several joined by commas, or ALL_MODELS_VENDOR.
   value: string
-  onValueChange: (vendor: string) => void
+  onValueChange: (value: string) => void
 }
 
 function formatRatio(ratio: number): string {
@@ -65,7 +69,7 @@ function VendorCard(props: {
   }
   return (
     <div
-      role='radio'
+      role='checkbox'
       aria-checked={props.selected}
       tabIndex={0}
       onClick={props.onSelect}
@@ -92,7 +96,7 @@ function VendorCard(props: {
         <span
           aria-hidden='true'
           className={cn(
-            'mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border transition-colors',
+            'mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-md border transition-colors',
             props.selected
               ? 'border-primary bg-primary text-primary-foreground'
               : 'border-border bg-background'
@@ -186,6 +190,9 @@ function ModelChips(props: { models: string[] }) {
 
 export function VendorPicker(props: VendorPickerProps) {
   const { t } = useTranslation()
+  const selected = parseTokenVendors(props.value)
+  const toggle = (vendorId: string) =>
+    props.onValueChange(toggleTokenVendor(props.value, vendorId))
 
   if (props.vendors.length === 0 && !props.allModelsAllowed) {
     return (
@@ -196,12 +203,12 @@ export function VendorPicker(props: VendorPickerProps) {
   }
 
   return (
-    <div role='radiogroup' className='flex flex-col gap-2.5'>
+    <div role='group' className='flex flex-col gap-2.5'>
       {props.vendors.map((vendor) => (
         <VendorCard
           key={vendor.id}
-          selected={props.value === vendor.id}
-          onSelect={() => props.onValueChange(vendor.id)}
+          selected={selected.includes(vendor.id)}
+          onSelect={() => toggle(vendor.id)}
           icon={<TokenVendorIcon vendorId={vendor.id} />}
           title={tokenVendorName(t, vendor.id)}
           subtitle={t('{{count}} models', { count: vendor.models.length })}
@@ -213,7 +220,7 @@ export function VendorPicker(props: VendorPickerProps) {
       {props.allModelsAllowed && (
         <VendorCard
           selected={props.value === ALL_MODELS_VENDOR}
-          onSelect={() => props.onValueChange(ALL_MODELS_VENDOR)}
+          onSelect={() => toggle(ALL_MODELS_VENDOR)}
           icon={
             <span className='bg-muted/60 inline-flex size-8 shrink-0 items-center justify-center rounded-md'>
               <Layers className='text-muted-foreground size-4' />

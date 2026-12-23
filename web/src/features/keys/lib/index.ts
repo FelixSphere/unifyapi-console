@@ -29,7 +29,10 @@ export {
 } from './api-key-form'
 export {
   ALL_MODELS_VENDOR,
+  formatTokenVendors,
   formatVendorDiscount,
+  parseTokenVendors,
+  toggleTokenVendor,
   tokenVendorKeyLabel,
   tokenVendorName,
 } from './unifyapi-vendors'

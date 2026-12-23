@@ -47,14 +47,50 @@ export function tokenVendorName(t: TFunction, vendorId: string): string {
   return name ? t(name) : vendorId
 }
 
-// "GLM key" style label for a key's vendor; a key with no vendor calls every
-// model.
+// A key's vendor field is one vendor id or several joined by commas
+// ("google,zai"), as the server stores them; the form holds the same string.
+export function parseTokenVendors(value: string | null | undefined): string[] {
+  if (!value) return []
+  return value
+    .split(',')
+    .map((id) => id.trim())
+    .filter((id) => id !== '')
+}
+
+// The server's spelling: deduplicated and sorted.
+export function formatTokenVendors(ids: string[]): string {
+  return [...new Set(ids)].sort().join(',')
+}
+
+// The picker's next value when vendorId is clicked: vendors toggle and combine;
+// the all-models choice excludes every vendor, and choosing a vendor clears it.
+export function toggleTokenVendor(value: string, vendorId: string): string {
+  if (vendorId === ALL_MODELS_VENDOR) {
+    return value === ALL_MODELS_VENDOR ? '' : ALL_MODELS_VENDOR
+  }
+  const ids = parseTokenVendors(value).filter((id) => id !== ALL_MODELS_VENDOR)
+  return formatTokenVendors(
+    ids.includes(vendorId)
+      ? ids.filter((id) => id !== vendorId)
+      : [...ids, vendorId]
+  )
+}
+
+// "GLM key" / "Google + Zhipu GLM key" style label for a key's vendors, in the
+// picker's order; a key with no vendor calls every model.
 export function tokenVendorKeyLabel(
   t: TFunction,
   vendorId: string | null | undefined
 ): string {
-  if (!vendorId) return t('All models')
-  return t('{{vendor}} key', { vendor: tokenVendorName(t, vendorId) })
+  const ids = parseTokenVendors(vendorId)
+  if (ids.length === 0) return t('All models')
+  const order = Object.keys(VENDOR_NAMES)
+  const rank = (id: string) =>
+    order.includes(id) ? order.indexOf(id) : order.length
+  const names = [...ids]
+    .sort((a, b) => rank(a) - rank(b))
+    .map((id) => tokenVendorName(t, id))
+  return t('{{vendor}} key', { vendor: names.join(' + ') })
 }
 
 function formatRatio(ratio: number): string {

@@ -46,8 +46,8 @@ export const apiKeySchema = z.object({
   model_limits_enabled: z.boolean(),
   model_limits: z.string().nullish().default(''),
   allow_ips: z.string().nullish().default(''),
-  // UNIFYAPI-FORK: the model vendor the key is bound to; empty for a key
-  // that calls every model.
+  // UNIFYAPI-FORK: the model vendors the key is bound to, joined by commas
+  // ("google,zai"); empty for a key that calls every model.
   vendor: z.string().nullish(),
 })
 
