@@ -76,6 +76,17 @@ export function toggleTokenVendor(value: string, vendorId: string): string {
   )
 }
 
+// The picker's next value for "Select all": every offered vendor, or none
+// when every one is already chosen.
+export function toggleAllTokenVendors(
+  value: string,
+  vendorIds: string[]
+): string {
+  const ids = parseTokenVendors(value)
+  const all = vendorIds.length > 0 && vendorIds.every((id) => ids.includes(id))
+  return all ? '' : formatTokenVendors(vendorIds)
+}
+
 // "GLM key" / "Google + Zhipu GLM key" style label for a key's vendors, in the
 // picker's order; a key with no vendor calls every model.
 export function tokenVendorKeyLabel(

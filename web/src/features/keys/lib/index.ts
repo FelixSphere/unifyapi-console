@@ -32,6 +32,7 @@ export {
   formatTokenVendors,
   formatVendorDiscount,
   parseTokenVendors,
+  toggleAllTokenVendors,
   toggleTokenVendor,
   tokenVendorKeyLabel,
   tokenVendorName,
