@@ -324,7 +324,7 @@ func AddToken(c *gin.Context) {
 	if int(count) >= maxTokens {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
-			"message": fmt.Sprintf("已达到最大令牌数量限制 (%d)", maxTokens),
+			"message": fmt.Sprintf("you have reached the maximum number of API keys (%d); delete one before creating another", maxTokens),
 		})
 		return
 	}

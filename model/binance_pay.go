@@ -133,7 +133,7 @@ func binancePayQuota(topUp *TopUp) (int, error) {
 		return 0, fmt.Errorf("binance pay quota clamped for trade_no=%s: %w", topUp.TradeNo, clamp)
 	}
 	if quota <= 0 {
-		return 0, errors.New("无效的充值额度")
+		return 0, errors.New("invalid top-up amount")
 	}
 	return quota, nil
 }
@@ -197,7 +197,7 @@ func RechargeBinancePayManual(tradeNo string, txn *BinancePayTransaction, caller
 
 func rechargeBinancePay(tradeNo string, txn *BinancePayTransaction, callerIp string, adminId int) error {
 	if strings.TrimSpace(tradeNo) == "" {
-		return errors.New("未提供支付单号")
+		return errors.New("payment order number not provided")
 	}
 	if txn == nil || strings.TrimSpace(txn.TransactionId) == "" {
 		return errors.New("missing binance transaction id")
@@ -213,7 +213,7 @@ func rechargeBinancePay(tradeNo string, txn *BinancePayTransaction, callerIp str
 	topUp := &TopUp{}
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		if err := lockForUpdate(tx).Where(refCol+" = ?", tradeNo).First(topUp).Error; err != nil {
-			return errors.New("充值订单不存在")
+			return errors.New("top-up order does not exist")
 		}
 		if topUp.PaymentProvider != PaymentProviderBinancePay {
 			return ErrPaymentMethodMismatch
@@ -264,7 +264,7 @@ func rechargeBinancePay(tradeNo string, txn *BinancePayTransaction, callerIp str
 			return err
 		}
 		common.SysError("binance pay topup failed: " + err.Error())
-		return errors.New("充值失败，请稍后重试")
+		return errors.New("top-up failed; please try again later")
 	}
 	_ = InvalidateBillingQuotaCacheForUser(topUp.UserId)
 
