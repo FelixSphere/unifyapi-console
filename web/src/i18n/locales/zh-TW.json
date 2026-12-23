@@ -5572,6 +5572,7 @@
     "No model vendor is available to your account yet.": "您的帳戶暫時沒有可用的模型廠商。",
     "Calls every vendor. Internal use only.": "可呼叫所有廠商的模型，僅限內部使用。",
     "Model vendor": "模型廠商",
+    "This key can call only the models of the vendor you choose.": "此 Key 只能呼叫所選廠商的模型。",
     "This key can call only the models of the vendors you choose. You can choose more than one.": "此 Key 只能呼叫所選廠商的模型（可多選）。",
     "This key was created before vendor keys and calls all models until you choose a vendor.": "此 Key 建立於廠商 Key 之前，在您選擇廠商之前可呼叫所有模型。",
     "Select models (empty for all of the chosen vendors' models)": "選擇模型（留空則為所選廠商的全部模型）",

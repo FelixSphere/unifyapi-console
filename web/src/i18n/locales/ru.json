@@ -5568,6 +5568,7 @@
     "No model vendor is available to your account yet.": "Для вашего аккаунта пока нет доступных поставщиков моделей.",
     "Calls every vendor. Internal use only.": "Вызывает модели всех поставщиков. Только для внутреннего использования.",
     "Model vendor": "Поставщик моделей",
+    "This key can call only the models of the vendor you choose.": "Этот ключ может вызывать только модели выбранного поставщика.",
     "This key can call only the models of the vendors you choose. You can choose more than one.": "Этот ключ может вызывать только модели выбранных поставщиков. Можно выбрать несколько.",
     "This key was created before vendor keys and calls all models until you choose a vendor.": "Этот ключ создан до появления ключей поставщиков и вызывает все модели, пока вы не выберете поставщика.",
     "Select models (empty for all of the chosen vendors' models)": "Выберите модели (пусто — все модели выбранных поставщиков)",

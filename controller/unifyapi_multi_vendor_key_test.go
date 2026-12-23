@@ -9,14 +9,13 @@ Fork changes are catalogued in BRANDING.md (AGPLv3 s.7(c) change marking).
 package controller
 
 import (
-	"database/sql"
 	"net/http"
-	"os"
-	"strings"
 	"testing"
 
 	"gorm.io/gorm"
 
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
@@ -88,101 +87,83 @@ func TestAnthropicAndCVPOnOneKeyNeedACVPRoute(t *testing.T) {
 	assert.False(t, found)
 }
 
-func TestUpdatingAMultiVendorKeyChecksOnlyTheVendorsItAdds(t *testing.T) {
+// Several vendors are for new keys only (operator, 2026-12-23): no edit may
+// turn a key into a multi-vendor set it did not already have.
+func TestAnExistingKeyCannotBecomeMultiVendor(t *testing.T) {
+	require.NoError(t, i18n.Init())
 	db := setupTokenControllerTestDB(t)
 	routeForTokenVendorTest(t, db, "Kingdee", "glm-5", "gemini-3.1-pro-preview", "gpt-4o")
-	key := seedToken(t, db, 1, "kingdee", "multivendorkeymultivendorkeymultivendorkeymultiv")
-	// xai routed for this group when the key was made and no longer does.
-	require.NoError(t, db.Model(key).Update("vendor", "xai,zai").Error)
+	single := seedToken(t, db, 1, "single", "singlevendorkeysinglevendorkeysinglevendorkeysi")
+	require.NoError(t, db.Model(single).Update("vendor", "zai").Error)
+	legacy := seedToken(t, db, 1, "legacy", "legacyallmodelslegacyallmodelslegacyallmodelsle")
+	multi := seedToken(t, db, 1, "multi", "multivendorkeymultivendorkeymultivendorkeymultiv")
+	require.NoError(t, db.Model(multi).Update("vendor", "google,zai").Error)
 
-	update := func(vendor string) tokenAPIResponse {
-		ctx, response := tokenVendorContext(t, http.MethodPut, map[string]any{
-			"id": key.Id, "name": "kingdee", "expired_time": -1, "unlimited_quota": true, "group": "Kingdee", "vendor": vendor,
-		}, "Kingdee")
+	update := func(id int, vendor *string) tokenAPIResponse {
+		body := map[string]any{"id": id, "name": "renamed", "expired_time": -1, "unlimited_quota": true, "group": "Kingdee"}
+		if vendor != nil {
+			body["vendor"] = *vendor
+		}
+		ctx, response := tokenVendorContext(t, http.MethodPut, body, "Kingdee")
 		UpdateToken(ctx)
 		return response()
 	}
-	vendorOf := func() string {
+	vendorOf := func(id int) string {
 		var token model.Token
-		require.NoError(t, db.First(&token, key.Id).Error)
+		require.NoError(t, db.First(&token, id).Error)
 		return token.Vendor
 	}
+	ptr := func(s string) *string { return &s }
 
-	require.True(t, update("zai,xai").Success, "resending the same vendors in another order keeps the key")
-	assert.Equal(t, "xai,zai", vendorOf())
+	decoded := update(single.Id, ptr("zai,google"))
+	assert.False(t, decoded.Success, "a single-vendor key cannot be widened to several")
+	assert.Contains(t, decoded.Message, "cannot be changed to several vendors")
+	assert.Equal(t, "zai", vendorOf(single.Id))
+	require.True(t, update(single.Id, ptr("google")).Success, "changing to another single vendor works as before")
+	assert.Equal(t, "google", vendorOf(single.Id))
 
-	require.True(t, update("zai,xai,google").Success, "a held vendor is not re-checked when another is added")
-	assert.Equal(t, "google,xai,zai", vendorOf())
+	require.True(t, update(legacy.Id, nil).Success)
+	assert.Empty(t, vendorOf(legacy.Id), "an all-models key is unchanged by an edit that names no vendor")
+	assert.False(t, update(legacy.Id, ptr("google,zai")).Success, "an all-models key cannot be turned into a multi-vendor key")
+	assert.Empty(t, vendorOf(legacy.Id))
 
-	assert.False(t, update("zai,deepseek").Success, "an added vendor must be routable")
-	assert.Equal(t, "google,xai,zai", vendorOf())
-
-	require.True(t, update("zai").Success, "dropping vendors only narrows the key")
-	assert.Equal(t, "zai", vendorOf())
-
-	assert.False(t, update("").Success, "a customer still cannot turn it into an all-models key")
-	assert.Equal(t, "zai", vendorOf())
+	require.True(t, update(multi.Id, nil).Success)
+	assert.Equal(t, "google,zai", vendorOf(multi.Id))
+	require.True(t, update(multi.Id, ptr(" zai,google ")).Success, "a multi-vendor key keeps its own list, in any spelling")
+	assert.Equal(t, "google,zai", vendorOf(multi.Id))
+	assert.False(t, update(multi.Id, ptr("google,openai,zai")).Success, "nor can it gain a vendor")
+	assert.False(t, update(multi.Id, ptr("openai,zai")).Success, "nor swap to another multi-vendor set")
+	assert.Equal(t, "google,zai", vendorOf(multi.Id))
+	assert.False(t, update(multi.Id, ptr("")).Success, "a customer still cannot turn it into an all-models key")
+	require.True(t, update(multi.Id, ptr("zai")).Success, "narrowing to one vendor is an ordinary single-vendor edit")
+	assert.Equal(t, "zai", vendorOf(multi.Id))
 }
 
-// The vendor column held one id in varchar(64); a list of every vendor is
-// about 100 characters. Existing rows must survive the widening unchanged.
-func TestTheVendorColumnWidensWithoutTouchingExistingKeys(t *testing.T) {
-	t.Run("sqlite", func(t *testing.T) {
-		runVendorColumnWideningTest(t, openTokenControllerTestDB(t), "sqlite")
-	})
-	t.Run("postgres", func(t *testing.T) {
-		dsn := os.Getenv("TEST_POSTGRES_DSN")
-		if dsn == "" {
-			t.Skip("set TEST_POSTGRES_DSN to run the postgres widening test")
-		}
-		db, managed := openTokenControllerExternalDB(t, "postgres", dsn)
-		*managed = true
-		runVendorColumnWideningTest(t, db, "postgres")
-	})
-}
+// tokens.vendor stays varchar(64) (no schema change for existing keys), so a
+// list that would not fit is refused rather than truncated.
+func TestAVendorListLongerThanTheColumnIsRefused(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	db := setupTokenControllerTestDB(t)
+	ctx, response := tokenVendorContext(t, http.MethodPost, map[string]any{
+		"name": "too-many", "expired_time": -1, "unlimited_quota": true,
+		"vendor": "alibaba,anthropic,bytedance,deepseek,google,minimax,moonshotai,openai,typesafe,xai,zai",
+	}, "Kingdee")
+	ctx.Set("role", common.RoleAdminUser)
+	AddToken(ctx)
+	decoded := response()
+	assert.False(t, decoded.Success)
+	assert.Contains(t, decoded.Message, "Too many vendors")
+	_, found := storedVendorOf(t, db, "too-many")
+	assert.False(t, found)
 
-type vendor64Token struct {
-	Id          int    `gorm:"primaryKey"`
-	UserId      int    `gorm:"index"`
-	Key         string `gorm:"column:key;type:char(48);uniqueIndex"`
-	Name        string `gorm:"index"`
-	ExpiredTime int64  `gorm:"bigint;default:-1"`
-	Vendor      string `gorm:"type:varchar(64);default:''"`
-}
-
-func (vendor64Token) TableName() string { return "tokens" }
-
-func runVendorColumnWideningTest(t *testing.T, db *gorm.DB, dialect string) {
-	require.NoError(t, db.AutoMigrate(&vendor64Token{}))
-	for _, row := range []struct{ key, vendor string }{
-		{strings.Repeat("s", 48), "zai"},
-		{strings.Repeat("l", 48), ""},
-	} {
-		token := vendor64Token{UserId: 7, Key: row.key, Name: "vendor " + row.vendor, ExpiredTime: -1, Vendor: row.vendor}
-		require.NoError(t, db.Create(&token).Error)
-	}
-
-	migrateTokenControllerTestDB(t, db)
-
-	switch dialect {
-	case "sqlite":
-		assert.Equal(t, "varchar(255)", getSQLiteColumnType(t, db, "tokens", "vendor"))
-	case "postgres":
-		var maxLength sql.NullInt64
-		require.NoError(t, db.Raw(`SELECT character_maximum_length FROM information_schema.columns
-			WHERE table_schema = current_schema() AND table_name = 'tokens' AND column_name = 'vendor'`).Row().Scan(&maxLength))
-		assert.Equal(t, int64(255), maxLength.Int64)
-	}
-	var single, legacy model.Token
-	require.NoError(t, db.Where("name = ?", "vendor zai").First(&single).Error)
-	assert.Equal(t, "zai", single.Vendor)
-	require.NoError(t, db.Where("name = ?", "vendor ").First(&legacy).Error)
-	assert.Empty(t, legacy.Vendor)
-
-	all := service.FormatTokenVendors([]string{"anthropic", service.TokenVendorAnthropicCVP, "openai", "google", "zai",
-		"moonshotai", "deepseek", "alibaba", "minimax", "xai", "bytedance", "typesafe"})
-	require.Greater(t, len(all), 64)
-	require.NoError(t, db.Model(&single).Update("vendor", all).Error)
-	require.NoError(t, db.First(&single, single.Id).Error)
-	assert.Equal(t, all, single.Vendor)
+	fits := "anthropic,google,openai,zai"
+	require.LessOrEqual(t, len(fits), service.TokenVendorListMaxLength)
+	ctx, response = tokenVendorContext(t, http.MethodPost, map[string]any{
+		"name": "fits", "expired_time": -1, "unlimited_quota": true, "vendor": fits,
+	}, "Kingdee")
+	ctx.Set("role", common.RoleAdminUser)
+	AddToken(ctx)
+	require.True(t, response().Success)
+	vendor, _ := storedVendorOf(t, db, "fits")
+	assert.Equal(t, fits, vendor)
 }

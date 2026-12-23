@@ -890,20 +890,24 @@ token cell and all seven locale files.
 
 #### Several vendors on one key (unreleased)
 
-Operator decision 2026-12-23: a key may hold several vendors (Kingdee calls
-GLM and Gemini on one key). `tokens.vendor` stores them sorted, deduplicated
-and joined by commas (`service.FormatTokenVendors`), so `"zai"` written before
-is already a list of one and `""` still means all models; no row is rewritten.
-The column is widened to varchar(255) by AutoMigrate (a list of every vendor is
-about 100 characters). A request is allowed when the model's one vendor is any
-of the key's; the 403 names all of them. Billing is unchanged: the price is
-group x model and never reads the key's vendors. Anthropic and Anthropic CVP
-may share a key because no model belongs to both
+Operator decision 2026-12-23: a NEW key may hold several vendors (Kingdee
+calls GLM and Gemini on one key); existing keys stay exactly as they are.
+`tokens.vendor` stores the list sorted, deduplicated and joined by commas
+(`service.FormatTokenVendors`), so `"zai"` written before is already a list of
+one and `""` still means all models. No row is rewritten and the column stays
+varchar(64): a list longer than that is refused at creation
+(`service.TokenVendorListMaxLength`). A request is allowed when the model's
+one vendor is any of the key's; the 403 names all of them. Billing is
+unchanged: the price is group x model and never reads the key's vendors.
+Anthropic and Anthropic CVP may share a key because no model belongs to both
 (`TestAnthropicAndAnthropicCVPNeverClaimTheSameModel`). On create every vendor
-must be routable for the group; on update only the vendors a request adds are
-checked. In `web/` the picker cards are checkboxes; the all-models card stays
-exclusive. Touch points: the files above, plus three changed strings in all
-seven web locales and two backend messages.
+must be routable for the group. On update a single vendor behaves as before,
+and a list is accepted only when it is the list the key already holds
+(`token.vendor_multi_on_update` otherwise), so no edit widens a key into a
+multi-vendor set. In `web/` the picker is checkboxes when creating and stays
+single-select when editing; the all-models card stays exclusive. Touch points:
+the files above, plus changed or added strings in all seven web locales and
+four backend messages.
 
 ### Channel settings per model (unreleased)
 

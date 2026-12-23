@@ -5638,6 +5638,7 @@
     "No model vendor is available to your account yet.": "No model vendor is available to your account yet.",
     "Calls every vendor. Internal use only.": "Calls every vendor. Internal use only.",
     "Model vendor": "Model vendor",
+    "This key can call only the models of the vendor you choose.": "This key can call only the models of the vendor you choose.",
     "This key can call only the models of the vendors you choose. You can choose more than one.": "This key can call only the models of the vendors you choose. You can choose more than one.",
     "This key was created before vendor keys and calls all models until you choose a vendor.": "This key was created before vendor keys and calls all models until you choose a vendor.",
     "Select models (empty for all of the chosen vendors' models)": "Select models (empty for all of the chosen vendors' models)",

@@ -5568,6 +5568,7 @@
     "No model vendor is available to your account yet.": "このアカウントで利用できるモデルベンダーはまだありません。",
     "Calls every vendor. Internal use only.": "すべてのベンダーを呼び出せます。社内専用です。",
     "Model vendor": "モデルベンダー",
+    "This key can call only the models of the vendor you choose.": "このキーは選択したベンダーのモデルのみ呼び出せます。",
     "This key can call only the models of the vendors you choose. You can choose more than one.": "このキーは選択したベンダーのモデルのみ呼び出せます（複数選択可）。",
     "This key was created before vendor keys and calls all models until you choose a vendor.": "このキーはベンダーキー導入前に作成されたため、ベンダーを選択するまですべてのモデルを呼び出せます。",
     "Select models (empty for all of the chosen vendors' models)": "モデルを選択（空欄で選択したベンダーの全モデル）",

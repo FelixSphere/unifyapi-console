@@ -34,9 +34,10 @@ type Token struct {
 	// UNIFYAPI-FORK: the model vendors this key may call, sorted and joined by
 	// commas ("google,zai"); "" for keys made before vendor-scoped keys, and
 	// for the all-models keys of service.TokenVendorExemptGroup. See
-	// service/unifyapi_token_vendor.go. 255 holds every vendor at once (about
-	// 100 characters today); it was 64 while a key held one.
-	Vendor string `json:"vendor" gorm:"type:varchar(255);default:''"`
+	// service/unifyapi_token_vendor.go. The column stays varchar(64) so no
+	// existing row or the schema changes (operator, 2026-12-23); a longer list
+	// is refused at creation (service.TokenVendorListMaxLength).
+	Vendor string `json:"vendor" gorm:"type:varchar(64);default:''"`
 }
 
 func (token *Token) GetAutoGroups() ([]string, error) {

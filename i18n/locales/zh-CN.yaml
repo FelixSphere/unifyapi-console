@@ -53,6 +53,8 @@ token.auto_groups_duplicate: "Auto 分组 {{.Group}} 重复"
 token.auto_groups_invalid: "Auto 分组 {{.Group}} 不可用或无权访问"
 token.vendor_unavailable: "厂商 {{.Vendor}} 对此账户不可用"
 token.vendor_required: "请为此 API Key 至少选择一个模型厂商"
+token.vendor_multi_on_update: "已有的 API Key 不能改为多个厂商。如需多个厂商，请创建新的 Key。"
+token.vendor_list_too_long: "一个 API Key 选择的厂商过多。请减少厂商，或再创建一个 Key。"
 
 # Redemption messages
 redemption.name_length: "兑换码名称长度必须在1-20之间"

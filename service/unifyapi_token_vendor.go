@@ -213,6 +213,11 @@ func LookupTokenVendor(id string) (TokenVendor, bool) {
 // multi-vendor keys is already a valid list of one.
 const tokenVendorSeparator = ","
 
+// TokenVendorListMaxLength is the size of tokens.vendor. The column was not
+// widened, so a stored list must fit it: four or five vendors in practice
+// ("anthropic,google,openai,zai" is 27).
+const TokenVendorListMaxLength = 64
+
 // ParseTokenVendors splits a key's vendor column into its vendor ids. ""
 // (an all-models key) is no ids at all.
 func ParseTokenVendors(tokenVendor string) []string {

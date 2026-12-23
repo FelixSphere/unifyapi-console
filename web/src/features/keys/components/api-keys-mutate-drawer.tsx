@@ -448,14 +448,19 @@ export function ApiKeysMutateDrawer({
                   <FormItem>
                     <FormLabel>{t('Model vendor')}</FormLabel>
                     <FormDescription>
-                      {t(
-                        'This key can call only the models of the vendors you choose. You can choose more than one.'
-                      )}
+                      {isUpdate
+                        ? t(
+                            'This key can call only the models of the vendor you choose.'
+                          )
+                        : t(
+                            'This key can call only the models of the vendors you choose. You can choose more than one.'
+                          )}
                     </FormDescription>
                     <FormControl>
                       <VendorPicker
                         vendors={vendors}
                         allModelsAllowed={allModelsAllowed}
+                        multiple={!isUpdate}
                         value={
                           field.value ||
                           (isUpdate && allModelsAllowed

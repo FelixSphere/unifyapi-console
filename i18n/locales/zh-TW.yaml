@@ -53,6 +53,8 @@ token.auto_groups_duplicate: "Auto 分組 {{.Group}} 重複"
 token.auto_groups_invalid: "Auto 分組 {{.Group}} 不可用或無權存取"
 token.vendor_unavailable: "廠商 {{.Vendor}} 對此帳戶不可用"
 token.vendor_required: "請為此 API Key 至少選擇一個模型廠商"
+token.vendor_multi_on_update: "既有的 API Key 不能改為多個廠商。如需多個廠商，請建立新的 Key。"
+token.vendor_list_too_long: "一個 API Key 選擇的廠商過多。請減少廠商，或再建立一個 Key。"
 
 # Redemption messages
 redemption.name_length: "兌換碼名稱長度必須在1-20之間"

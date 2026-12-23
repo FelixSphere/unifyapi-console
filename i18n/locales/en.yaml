@@ -52,6 +52,8 @@ token.auto_groups_duplicate: "Auto group {{.Group}} is duplicated"
 token.auto_groups_invalid: "Auto group {{.Group}} is unavailable or unauthorized"
 token.vendor_unavailable: "Vendor {{.Vendor}} is not available to this account"
 token.vendor_required: "Choose at least one model vendor for this API key"
+token.vendor_multi_on_update: "An existing API key cannot be changed to several vendors. Create a new key for several vendors."
+token.vendor_list_too_long: "Too many vendors for one API key. Choose fewer vendors, or create a second key."
 
 # Redemption messages
 redemption.name_length: "Redemption code name length must be between 1-20"

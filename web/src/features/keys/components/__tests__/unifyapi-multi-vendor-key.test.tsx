@@ -103,9 +103,27 @@ describe('multi-vendor API keys', () => {
         allModelsAllowed={false}
         value='google,zai'
         onValueChange={() => {}}
+        multiple
       />
     )
     assert.equal(markup.match(/role="checkbox"/g)?.length, 3)
     assert.equal(markup.match(/aria-checked="true"/g)?.length, 2)
+  })
+
+  test('editing an existing key stays single-select', () => {
+    const markup = renderToStaticMarkup(
+      <VendorPicker
+        vendors={[
+          offer('zai', ['glm-5.3']),
+          offer('google', ['gemini-3.5-flash']),
+        ]}
+        allModelsAllowed={false}
+        value='zai'
+        onValueChange={() => {}}
+      />
+    )
+    assert.ok(markup.includes('role="radiogroup"'))
+    assert.equal(markup.match(/role="radio"/g)?.length, 2)
+    assert.equal(markup.includes('role="checkbox"'), false)
   })
 })
