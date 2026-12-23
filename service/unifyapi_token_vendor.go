@@ -22,8 +22,8 @@ import (
 
 // UNIFYAPI-FORK: vendor-scoped API keys (operator decision 2026-12-11).
 //
-// A customer's key is bound to one model vendor and may call only that
-// vendor's models. The vendor of a model is derived, never stored: a model
+// A customer's key is bound to one or more model vendors and may call only
+// those vendors' models (several since 2026-12-23). The vendor of a model is derived, never stored: a model
 // added to a vendor later becomes callable by that vendor's keys without
 // touching a key, and the derivation is the same at key creation, in the
 // relay and in /v1/models.
@@ -207,13 +207,91 @@ func LookupTokenVendor(id string) (TokenVendor, bool) {
 	return TokenVendor{}, false
 }
 
+// A key's vendor column holds one vendor id, or several joined by commas
+// (operator decision 2026-12-23: Kingdee calls GLM and Gemini on one key). The
+// stored form is always FormatTokenVendors' output, so "zai" written before
+// multi-vendor keys is already a valid list of one.
+const tokenVendorSeparator = ","
+
+// TokenVendorListMaxLength is the size of tokens.vendor. The column was not
+// widened, so a stored list must fit it: four or five vendors in practice
+// ("anthropic,google,openai,zai" is 27).
+const TokenVendorListMaxLength = 64
+
+// ParseTokenVendors splits a key's vendor column into its vendor ids. ""
+// (an all-models key) is no ids at all.
+func ParseTokenVendors(tokenVendor string) []string {
+	var ids []string
+	for _, id := range strings.Split(tokenVendor, tokenVendorSeparator) {
+		if id = strings.TrimSpace(id); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// FormatTokenVendors is the one stored spelling of a vendor list: trimmed,
+// deduplicated and sorted, so the same choice always compares equal.
+func FormatTokenVendors(ids []string) string {
+	seen := make(map[string]bool, len(ids))
+	unique := make([]string, 0, len(ids))
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		unique = append(unique, id)
+	}
+	sort.Strings(unique)
+	return strings.Join(unique, tokenVendorSeparator)
+}
+
 // TokenVendorAllowsModel is the relay rule. A key with no vendor is a key made
-// before vendors existed and keeps calling everything it could before.
+// before vendors existed (or an exempt all-models key) and keeps calling
+// everything it could before. A multi-vendor key may call a model when the
+// model's one vendor is any of the key's. Every model has at most one vendor,
+// so a key holding both Anthropic and Anthropic CVP is never ambiguous: Mythos
+// and the CVP editions are CVP's alone, every other Claude is Anthropic's, and
+// neither routing nor pricing reads the key's vendors.
 func TokenVendorAllowsModel(tokenVendor, model string) bool {
 	if tokenVendor == "" {
 		return true
 	}
-	return ModelTokenVendor(model) == tokenVendor
+	modelVendor := ModelTokenVendor(model)
+	if modelVendor == "" {
+		return false
+	}
+	for _, id := range ParseTokenVendors(tokenVendor) {
+		if id == modelVendor {
+			return true
+		}
+	}
+	return false
+}
+
+// TokenVendorNames is a key's vendors as a customer reads them, in the
+// picker's order: "Google, Zhipu GLM".
+func TokenVendorNames(tokenVendor string) string {
+	ids := ParseTokenVendors(tokenVendor)
+	held := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		held[id] = true
+	}
+	names := make([]string, 0, len(ids))
+	for _, vendor := range tokenVendors {
+		if held[vendor.Id] {
+			names = append(names, vendor.Name)
+			delete(held, vendor.Id)
+		}
+	}
+	for _, id := range ids {
+		if held[id] {
+			names = append(names, id)
+			delete(held, id)
+		}
+	}
+	return strings.Join(names, ", ")
 }
 
 // TokenVendorRefusal is the 403 message for a request whose key may not call
@@ -224,11 +302,7 @@ func TokenVendorRefusal(c *gin.Context, model string) string {
 	if TokenVendorAllowsModel(tokenVendor, model) {
 		return ""
 	}
-	vendorName := tokenVendor
-	if vendor, ok := LookupTokenVendor(tokenVendor); ok {
-		vendorName = vendor.Name
-	}
-	return i18n.T(c, i18n.MsgDistributorTokenVendorForbidden, map[string]any{"Vendor": vendorName, "Model": model})
+	return i18n.T(c, i18n.MsgDistributorTokenVendorForbidden, map[string]any{"Vendor": TokenVendorNames(tokenVendor), "Model": model})
 }
 
 // CustomerGroupRatio is the group_ratio a request by a login in userGroup,

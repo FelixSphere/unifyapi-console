@@ -36,7 +36,7 @@ import { formatQuota } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 import { API_KEY_STATUSES } from '../constants'
-import { tokenVendorKeyLabel } from '../lib/unifyapi-vendors'
+import { parseTokenVendors, tokenVendorKeyLabel } from '../lib/unifyapi-vendors'
 import type { ApiKey } from '../types'
 import { ApiKeyGroupCell } from './api-key-group-cell'
 import { ApiKeyTimestampCell } from './api-key-timestamp-cell'
@@ -192,20 +192,21 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
       },
       size: 170,
     },
-    // UNIFYAPI-FORK: which vendor the key is for ("GLM key").
+    // UNIFYAPI-FORK: which vendors the key is for ("GLM key").
     {
       id: 'vendor',
       accessorKey: 'vendor',
       header: t('Model vendor'),
       cell: ({ row }) => (
         <span className='flex min-w-0 items-center gap-1.5'>
-          {row.original.vendor && (
+          {parseTokenVendors(row.original.vendor).map((vendorId) => (
             <TokenVendorIcon
-              vendorId={row.original.vendor}
+              key={vendorId}
+              vendorId={vendorId}
               size={12}
               className='rounded'
             />
-          )}
+          ))}
           <StatusBadge
             label={tokenVendorKeyLabel(t, row.original.vendor)}
             size='sm'

@@ -336,7 +336,7 @@ func AddToken(c *gin.Context) {
 	if !ensureTokenGroupIsBillable(c, createUserGroup, token.Group) {
 		return
 	}
-	// UNIFYAPI-FORK: every key is bound to one vendor, except in
+	// UNIFYAPI-FORK: every key is bound to one or more vendors, except in
 	// service.TokenVendorExemptGroup.
 	vendor, ok := resolveTokenVendor(c, createUserGroup, true, "", request.Vendor)
 	if !ok {

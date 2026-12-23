@@ -30,7 +30,8 @@ import { ALL_MODELS_VENDOR } from './unifyapi-vendors'
 // ============================================================================
 
 // UNIFYAPI-FORK: requireVendor is set when creating a key and the server
-// offered vendors; the server refuses a key without one regardless.
+// offered vendors; the server refuses a key without one regardless. vendor is
+// one id or several joined by commas, or ALL_MODELS_VENDOR.
 export function getApiKeyFormSchema(
   t: TFunction,
   maxAutoGroups = 5,
@@ -59,7 +60,7 @@ export function getApiKeyFormSchema(
         ctx.addIssue({
           code: 'custom',
           path: ['vendor'],
-          message: t('Choose the model vendor this API key is for'),
+          message: t('Choose at least one model vendor for this API key'),
         })
       }
 

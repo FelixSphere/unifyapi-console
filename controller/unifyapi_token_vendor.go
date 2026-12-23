@@ -72,17 +72,25 @@ func tokenVendorIsAvailable(c *gin.Context, userGroup, vendor string) bool {
 	return false
 }
 
-// resolveTokenVendor decides the vendor a create or an update leaves on a key.
-// On update a request that names no vendor keeps the current one, so a key made
-// before vendors existed can still be renamed without being migrated.
+// resolveTokenVendor decides the vendors a create or an update leaves on a key.
+// requested is one vendor id or several joined by commas; the key stores them
+// as service.FormatTokenVendors spells them.
+//
+// Several vendors are for new keys only (operator, 2026-12-23): existing keys
+// stay exactly as they are. On create every vendor must be one the login may
+// bind. On update a request that names no vendor keeps the current ones, a
+// single vendor behaves as it always has, and a list is accepted only when it
+// is the list the key already holds; no edit can turn a key into a
+// multi-vendor set it did not already have.
 func resolveTokenVendor(c *gin.Context, userGroup string, creating bool, current string, requested *string) (string, bool) {
 	if requested == nil && !creating {
 		return current, true
 	}
-	vendor := ""
+	var ids []string
 	if requested != nil {
-		vendor = *requested
+		ids = service.ParseTokenVendors(*requested)
 	}
+	vendor := service.FormatTokenVendors(ids)
 	if vendor == "" {
 		if !creating && current == "" {
 			return "", true
@@ -96,9 +104,21 @@ func resolveTokenVendor(c *gin.Context, userGroup string, creating bool, current
 	if !creating && vendor == current {
 		return current, true
 	}
-	if !tokenVendorIsAvailable(c, userGroup, vendor) {
-		common.ApiErrorI18n(c, i18n.MsgTokenVendorUnavailable, map[string]any{"Vendor": vendor})
-		return "", false
+	if len(service.ParseTokenVendors(vendor)) > 1 {
+		if !creating {
+			common.ApiErrorI18n(c, i18n.MsgTokenVendorMultiOnUpdate)
+			return "", false
+		}
+		if len(vendor) > service.TokenVendorListMaxLength {
+			common.ApiErrorI18n(c, i18n.MsgTokenVendorListTooLong)
+			return "", false
+		}
+	}
+	for _, id := range service.ParseTokenVendors(vendor) {
+		if !tokenVendorIsAvailable(c, userGroup, id) {
+			common.ApiErrorI18n(c, i18n.MsgTokenVendorUnavailable, map[string]any{"Vendor": id})
+			return "", false
+		}
 	}
 	return vendor, true
 }

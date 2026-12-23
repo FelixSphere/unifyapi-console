@@ -83,6 +83,7 @@ import {
   transformFormDataToPayload,
   transformApiKeyToFormDefaults,
   ALL_MODELS_VENDOR,
+  parseTokenVendors,
 } from '../lib'
 import type { ApiKey } from '../types'
 import {
@@ -159,7 +160,7 @@ export function ApiKeysMutateDrawer({
     staleTime: 0,
   })
 
-  // UNIFYAPI-FORK: every customer key is bound to one model vendor.
+  // UNIFYAPI-FORK: every customer key is bound to one or more model vendors.
   const { data: vendorsData } = useQuery({
     queryKey: ['token-vendors'],
     queryFn: getTokenVendors,
@@ -274,10 +275,14 @@ export function ApiKeysMutateDrawer({
     isUpdate && currentRow ? `update:${currentRow.id}` : 'create'
   const isFormInitialized = initializedTarget === formTarget
   const selectedGroup = form.watch('group')
-  const selectedVendor = form.watch('vendor')
-  const selectedVendorModels = vendors.find(
-    (vendor) => vendor.id === selectedVendor
-  )?.models
+  const selectedVendorIds = parseTokenVendors(form.watch('vendor'))
+  const selectedVendorModels = vendors.some((vendor) =>
+    selectedVendorIds.includes(vendor.id)
+  )
+    ? vendors
+        .filter((vendor) => selectedVendorIds.includes(vendor.id))
+        .flatMap((vendor) => vendor.models)
+    : undefined
   const modelLimitOptions = selectedVendorModels ?? models
   // UNIFYAPI-FORK: a customer is billed under their own group, so the group
   // picker is only shown when there is something to choose.
@@ -443,25 +448,41 @@ export function ApiKeysMutateDrawer({
                   <FormItem>
                     <FormLabel>{t('Model vendor')}</FormLabel>
                     <FormDescription>
-                      {t(
-                        'This key can call only the models of the vendor you choose.'
-                      )}
+                      {isUpdate
+                        ? t(
+                            'This key can call only the models of the vendor you choose.'
+                          )
+                        : t(
+                            'This key can call only the models of the vendors you choose. You can choose more than one.'
+                          )}
                     </FormDescription>
                     <FormControl>
                       <VendorPicker
                         vendors={vendors}
                         allModelsAllowed={allModelsAllowed}
+                        multiple={!isUpdate}
                         value={
                           field.value ||
                           (isUpdate && allModelsAllowed
                             ? ALL_MODELS_VENDOR
                             : '')
                         }
-                        onValueChange={(vendor) => {
-                          field.onChange(vendor)
-                          form.setValue('model_limits', [], {
-                            shouldDirty: true,
-                          })
+                        onValueChange={(next) => {
+                          field.onChange(next)
+                          // Keep the limits that the new choice still covers.
+                          const nextIds = parseTokenVendors(next)
+                          const stillCovered = new Set(
+                            vendors
+                              .filter((vendor) => nextIds.includes(vendor.id))
+                              .flatMap((vendor) => vendor.models)
+                          )
+                          form.setValue(
+                            'model_limits',
+                            form
+                              .getValues('model_limits')
+                              .filter((model) => stillCovered.has(model)),
+                            { shouldDirty: true }
+                          )
                         }}
                       />
                     </FormControl>
@@ -774,7 +795,7 @@ export function ApiKeysMutateDrawer({
                               placeholder={
                                 selectedVendorModels
                                   ? t(
-                                      "Select models (empty for all of this vendor's models)"
+                                      "Select models (empty for all of the chosen vendors' models)"
                                     )
                                   : t('Select models (empty for allow all)')
                               }

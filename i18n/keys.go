@@ -346,4 +346,6 @@ const (
 	MsgDistributorTokenVendorForbidden = "distributor.token_vendor_forbidden"
 	MsgTokenVendorUnavailable          = "token.vendor_unavailable"
 	MsgTokenVendorRequired             = "token.vendor_required"
+	MsgTokenVendorMultiOnUpdate        = "token.vendor_multi_on_update"
+	MsgTokenVendorListTooLong          = "token.vendor_list_too_long"
 )
