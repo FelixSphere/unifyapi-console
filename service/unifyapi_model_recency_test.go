@@ -52,7 +52,7 @@ func TestModelsAreOrderedNewestFirstWithinAVendor(t *testing.T) {
 		"moonshot":  {"kimi-k3.1-pro", "kimi-k3", "kimi-k2.6", "kimi-k2.5"},
 		"deepseek":  {"deepseek-v4-pro", "deepseek-v4-flash", "deepseek-v3.2", "deepseek-v3.2-thinking", "deepseek-v3", "deepseek-flash"},
 		"xai":       {"grok-4.7", "grok-4.6"},
-		"bytedance": {"doubao-seedance-2-5-260628", "dreamina-seedance-2-5-260628", "seedance-2.5", "seedance2.0-pro", "seedance-2.0", "seedance-2.0-fast", "seedance-2.0-mini"},
+		"bytedance": {"seedance-2.6", "seedance-2.6-flash", "doubao-seedance-2-5-260628", "dreamina-seedance-2-5-260628", "seedance-2.5", "seedance-2.5-flash", "seedance2.0-pro", "seedance-2.0", "seedance-2.0-fast", "seedance-2.0-mini"},
 	} {
 		assert.Equal(t, want, newestFirst(want...), vendor)
 	}

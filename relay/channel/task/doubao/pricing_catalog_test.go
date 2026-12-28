@@ -27,7 +27,8 @@ func TestVideoPriceTableBaseMatchesTheCatalogueListPrice(t *testing.T) {
 		base := prices[videoPriceKey{}]
 		require.Positive(t, base, "%s: the table needs a base price to divide by", model)
 		if entry.PriceUnit == "second" {
-			require.Positive(t, entry.PerCallUSD, "%s: a per-second row must carry its per-second price", model)
+			assert.InDelta(t, base*21600/1e6, entry.PerCallUSD, 1e-9,
+				"%s: the catalogue second must be 21600 tokens (720p 16:9) at the table's base $%g/M", model, base)
 		} else {
 			assert.InDelta(t, entry.InputUSD, base, 1e-9,
 				"%s: videoPriceTable base $%g/M disagrees with catalogue InputUSD $%g/M", model, base, entry.InputUSD)
@@ -35,6 +36,14 @@ func TestVideoPriceTableBaseMatchesTheCatalogueListPrice(t *testing.T) {
 				"%s: Seedance reports one token total, so input and output must carry the same rate", model)
 		}
 		for key, price := range prices {
+			if entry.PriceUnit == "second" {
+				// The catalogue advertises the 720p second. Other resolutions cost
+				// their own list rate, which can be dearer; video input never is.
+				plain := key
+				plain.hasVideo = false
+				assert.LessOrEqual(t, price, prices[plain], "%s %+v: video input priced above text input", model, key)
+				continue
+			}
 			assert.LessOrEqual(t, price, base,
 				"%s %+v: a variant priced above the base would bill more than the catalogue advertises", model, key)
 		}

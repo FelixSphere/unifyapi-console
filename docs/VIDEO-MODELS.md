@@ -12,6 +12,7 @@ production channels, obtain model access, or deploy the service.
 | Ali / DashScope | `happyhorse-1.1-t2v`, `happyhorse-1.1-i2v`, `happyhorse-1.1-r2v` | `input.media`, `parameters` (resolution, ratio, duration, watermark, seed) |
 | Ali / DashScope | `wan3.0-video`, `wan3.0-video-prime` | `input.media`, `parameters` (duration can be -1) |
 | MiniMax / Hailuo | `MiniMax-H3`, `MiniMax-H3-Max` | `content`, `duration`, `resolution`, `ratio` |
+| Doubao / BytePlus ModelArk | `seedance-2.6`, `seedance-2.6-flash`, `seedance-2.5`, `seedance-2.5-flash`; `seedance-2.0`, `seedance-2.0-fast`, `seedance-2.0-mini` typed by hand | as below, also accepted at the top level |
 | Doubao / BytePlus LAS | `seedance-2.5` (recommended), `dreamina-seedance-2-5-260628` (official), `doubao-seedance-2-5-260628` (compatibility alias) | `content`, `omni_reference_task_type`, `output_format`, existing native fields |
 | Kling | `kling-3.0`, `kling-3.0-turbo`, `kling-3.0-omni` | `contents`, `settings`, `options` |
 | Vidu | `viduq3-pro`, `viduq3-pro-fast`, `viduq3-turbo`, `viduq3`, `viduq3-mix` | existing image fields plus `audio`, `off_peak`, `aspect_ratio`, `style` |
@@ -87,16 +88,57 @@ token prices are not represented as a fake per-second catalog price.
 Gemini Developer Veo Fast resolution multipliers differ from Vertex AI; the
 adapters now keep those schedules separate.
 
-Seedance 2.5 is the exception to the paragraph above: it has a compiled,
-official BytePlus list-price baseline. Configure a Doubao Video channel with
-`https://operator.las.ap-southeast-1.bytepluses.com` and a LAS API key. The
-adapter selects `/api/v1/contents/generations/tasks` for LAS (and retains
-`/api/v3` for Ark), accepts the official `dreamina-seedance-2-5-260628` model
-ID, automatically translates `seedance-2.5` and the legacy `doubao-` alias on LAS, and settles
-the completed task from upstream `usage.total_tokens`. The
-baseline is USD 10.70/M tokens without video input; requests containing video
-apply USD 6.40/M tokens as a `6.4/10.7` billing multiplier. These are vendor
-cost baselines; customer model and group discounts remain separate.
+### Seedance on BytePlus (channel type Doubao Video)
+
+Seedance is the exception to the paragraph above: it has a compiled baseline.
+
+**ModelArk.** Base URL `https://ark.ap-southeast.bytepluses.com` (the adapter
+appends `/api/v3`) and a ModelArk key. ModelArk knows only its own model IDs, so
+the channel needs a model mapping from every public name it serves:
+
+```json
+{
+  "seedance-2.6": "dreamina-seedance-2-6-261215",
+  "seedance-2.6-flash": "dreamina-seedance-2-6-flash-261215",
+  "seedance-2.5": "dreamina-seedance-2-5-260628",
+  "seedance-2.5-flash": "dreamina-seedance-2-5-flash-261115",
+  "seedance-2.0": "dreamina-seedance-2-0-260128",
+  "seedance-2.0-fast": "dreamina-seedance-2-0-fast-260128",
+  "seedance-2.0-mini": "dreamina-seedance-2-0-mini-260615"
+}
+```
+
+Billing follows the public name, so never map one to a dearer upstream model.
+
+**LAS.** Base URL `https://operator.las.ap-southeast-1.bytepluses.com` and a LAS
+key. The adapter selects `/api/v1` and translates `seedance-2.5` and the legacy
+`doubao-` alias itself.
+
+**Price.** The catalogue second is the 720p 16:9 second without video input.
+BytePlus charges tokens, `(input video + output seconds) x width x height x 24 /
+1024`, at a rate set by resolution and video input. A finished 2.5 or 2.6 task
+is charged `usage.completion_tokens` at the list rate for the `resolution` in
+the same response, times the request-time customer price. At list, 16:9, without
+video input:
+
+| USD / second | 480p | 720p | 1080p | 4k |
+| --- | --- | --- | --- | --- |
+| `seedance-2.6` | - | 0.2527 | 0.6221 | 1.0109 |
+| `seedance-2.6-flash` | 0.0500 | 0.1015 | 0.2041 | - |
+| `seedance-2.5` | 0.1028 | 0.2311 | 0.5686 | 0.9137 |
+| `seedance-2.5-flash` | 0.0673 | 0.1512 | - | - |
+
+The `seedance-2.0` names keep their flat catalogue price per token at every
+resolution. `seedance-2.6-flash` is priced at list, not at the limited-time
+discount BytePlus runs until January 2027.
+
+**Reservation.** The same formula on the request as it is sent: `resolution` (or
+`size`) and duration. An omitted resolution is 720p, the upstream default. An
+omitted or `-1` duration reserves the longest video, 30 s (15 s for 2.0), and a
+reference video reserves the same again for its own length. If a finished task
+carries no usage, a text or image task settles on the reported duration and
+resolution, and a task with a reference video keeps its reservation. Failed
+tasks are refunded in full.
 
 ## Examples
 

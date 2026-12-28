@@ -35,6 +35,7 @@ func TestModelTokenVendorDerivation(t *testing.T) {
 		"grok-4.7":           "xai",
 		"kimi-k3.1-pro":      "moonshotai",
 		"seedance-2.0":       "bytedance",
+		"seedance-2.6-flash": "bytedance",
 		"happyhorse-1.1-t2v": "alibaba",
 		"jev-1.13":           "typesafe",
 		// Not catalogued at all.
