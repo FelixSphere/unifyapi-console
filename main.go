@@ -145,6 +145,9 @@ func main() {
 	if err := model.MigrateAdminEmail(); err != nil {
 		common.SysError("admin email: migrate failed: " + err.Error())
 	}
+	if err := model.MigrateBalanceReminder(); err != nil {
+		common.SysError("balance reminder: migrate failed: " + err.Error())
+	}
 	// UNIFYAPI-FORK: shadow balance ledger; the table exists everywhere, and
 	// nothing is written until the BalanceLedgerEnabled option is on.
 	if err := model.MigrateBalanceLedger(); err != nil {
@@ -167,6 +170,9 @@ func main() {
 	service.SweepInterruptedAdminEmail()
 	// UNIFYAPI-FORK: weekly customer email; off unless UNIFYAPI_RETENTION_EMAIL=on.
 	service.StartRetentionEmailWorker()
+	// UNIFYAPI-FORK: daily low-balance reminder to large customers; same switch
+	// as the weekly email, plus the balance_reminder.enabled option.
+	service.StartBalanceReminderWorker()
 	// UNIFYAPI-FORK: sends new-model announcements queued by the catalogue
 	// automation; same switch as the weekly email.
 	service.StartModelLaunchQueueWorker()

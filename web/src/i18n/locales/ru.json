@@ -5637,6 +5637,27 @@
     "{{count}} on the primary route": "{{count}} на основном маршруте",
     "Charged": "Списано",
     "{{ratio}} of list": "{{ratio}} от прайс-листа",
-    "Paid with promotional credit: no cash charged": "Оплачено промокредитом: денежного списания нет"
+    "Paid with promotional credit: no cash charged": "Оплачено промокредитом: денежного списания нет",
+    "Balance reminders": "Напоминания о балансе",
+    "When a customer has this share of their last top-up balance left, we email them at once, then every day until they top up or you mark them as replied. You get a copy.": "Когда у клиента остаётся эта доля баланса после последнего пополнения, мы сразу отправляем письмо, а затем пишем каждый день, пока он не пополнит счёт или вы не отметите, что он ответил. Вы получаете копию.",
+    "This server does not email customers. Only samples to you are sent.": "Этот сервер не пишет клиентам. Отправляются только образцы вам.",
+    "Send reminders": "Отправлять напоминания",
+    "Start at (%)": "Порог (%)",
+    "Customer groups (comma-separated)": "Группы клиентов (через запятую)",
+    "Reminder settings saved": "Настройки напоминаний сохранены",
+    "Sample sent to {{email}}": "Образец отправлен на {{email}}",
+    "Balance OK": "Баланс в норме",
+    "Paused until {{date}}": "Пауза до {{date}}",
+    "{{balance}} of {{baseline}} left ({{percent}}%)": "Осталось {{balance}} из {{baseline}} ({{percent}}%)",
+    "Emails go to: {{emails}}": "Получатели: {{emails}}",
+    "No email address: this customer cannot be reminded.": "Нет адреса: этому клиенту нельзя отправить напоминание.",
+    "Without an address: {{users}}": "Без адреса: {{users}}",
+    "Last email: {{day}}": "Последнее письмо: {{day}}",
+    "Last email {{day}} failed: {{error}}": "Письмо {{day}} не отправлено: {{error}}",
+    "Extra addresses for {{name}}": "Дополнительные адреса для {{name}}",
+    "Extra addresses, comma-separated": "Дополнительные адреса через запятую",
+    "Resume reminders": "Возобновить напоминания",
+    "Customer replied: pause {{days}} days": "Клиент ответил: пауза {{days}} дн.",
+    "Send me a sample": "Отправить мне образец"
   }
 }

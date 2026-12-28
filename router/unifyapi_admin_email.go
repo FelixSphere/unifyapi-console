@@ -30,5 +30,9 @@ func registerAdminEmailRoutes(apiRouter *gin.RouterGroup) {
 		route.POST("/send", controller.SendAdminEmail)
 		route.GET("/sends", controller.ListAdminEmailSends)
 		route.PUT("/settings", middleware.RootAuth(), controller.UpdateAdminEmailSettings)
+		route.GET("/balance-reminders", controller.GetBalanceReminders)
+		route.PUT("/balance-reminders/settings", middleware.RootAuth(), controller.UpdateBalanceReminderSettings)
+		route.PUT("/balance-reminders/:tenant_id", controller.UpdateBalanceReminderContact)
+		route.POST("/balance-reminders/:tenant_id/sample", controller.SendBalanceReminderSample)
 	}
 }

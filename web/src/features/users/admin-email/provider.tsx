@@ -8,6 +8,7 @@ Fork changes are catalogued in BRANDING.md (AGPLv3 s.7(c) change marking).
 */
 import type React from 'react'
 
+import { BalanceRemindersDialog } from './balance-reminders-dialog'
 import { AdminEmailContext, useAdminEmailState } from './compose-context'
 import { ComposeDialog } from './compose-dialog'
 import { TemplatesDialog } from './templates-dialog'
@@ -30,6 +31,10 @@ export function AdminEmailProvider(props: { children: React.ReactNode }) {
       <TemplatesDialog
         open={state.templatesOpen}
         onOpenChange={state.setTemplatesOpen}
+      />
+      <BalanceRemindersDialog
+        open={state.remindersOpen}
+        onOpenChange={state.setRemindersOpen}
       />
     </AdminEmailContext.Provider>
   )

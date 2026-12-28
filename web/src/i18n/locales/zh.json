@@ -5711,6 +5711,27 @@
     "{{count}} on the primary route": "主线路 {{count}} 项",
     "Charged": "收费",
     "{{ratio}} of list": "标价的 {{ratio}}",
-    "Paid with promotional credit: no cash charged": "使用推广额度支付：未收取现金"
+    "Paid with promotional credit: no cash charged": "使用推广额度支付：未收取现金",
+    "Balance reminders": "余额提醒",
+    "When a customer has this share of their last top-up balance left, we email them at once, then every day until they top up or you mark them as replied. You get a copy.": "当客户余额降到上次充值后余额的这个比例时，立即发邮件，之后每天发一次，直到客户充值或您标记为已回复。您会收到一份抄送。",
+    "This server does not email customers. Only samples to you are sent.": "此服务器不会给客户发邮件，只会给您发送样例。",
+    "Send reminders": "发送提醒",
+    "Start at (%)": "开始提醒（%）",
+    "Customer groups (comma-separated)": "客户分组（用逗号分隔）",
+    "Reminder settings saved": "提醒设置已保存",
+    "Sample sent to {{email}}": "样例已发送至 {{email}}",
+    "Balance OK": "余额充足",
+    "Paused until {{date}}": "暂停至 {{date}}",
+    "{{balance}} of {{baseline}} left ({{percent}}%)": "剩余 {{balance}}，共 {{baseline}}（{{percent}}%）",
+    "Emails go to: {{emails}}": "收件人：{{emails}}",
+    "No email address: this customer cannot be reminded.": "没有邮箱，无法提醒该客户。",
+    "Without an address: {{users}}": "没有邮箱的账号：{{users}}",
+    "Last email: {{day}}": "最近一封：{{day}}",
+    "Last email {{day}} failed: {{error}}": "{{day}} 的邮件发送失败：{{error}}",
+    "Extra addresses for {{name}}": "{{name}} 的其他邮箱",
+    "Extra addresses, comma-separated": "其他邮箱，用逗号分隔",
+    "Resume reminders": "恢复提醒",
+    "Customer replied: pause {{days}} days": "客户已回复：暂停 {{days}} 天",
+    "Send me a sample": "给我发一封样例"
   }
 }

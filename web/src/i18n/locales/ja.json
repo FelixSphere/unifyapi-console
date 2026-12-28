@@ -5637,6 +5637,27 @@
     "{{count}} on the primary route": "主経路で {{count}} 件",
     "Charged": "請求額",
     "{{ratio}} of list": "定価の {{ratio}}",
-    "Paid with promotional credit: no cash charged": "プロモーションクレジットで支払い：現金の請求なし"
+    "Paid with promotional credit: no cash charged": "プロモーションクレジットで支払い：現金の請求なし",
+    "Balance reminders": "残高リマインダー",
+    "When a customer has this share of their last top-up balance left, we email them at once, then every day until they top up or you mark them as replied. You get a copy.": "顧客の残高が前回チャージ直後のこの割合まで減ると、すぐにメールを送り、チャージされるか返信済みにするまで毎日送信します。控えがあなたにも届きます。",
+    "This server does not email customers. Only samples to you are sent.": "このサーバーは顧客にメールを送りません。あなた宛てのサンプルのみ送信されます。",
+    "Send reminders": "リマインダーを送信",
+    "Start at (%)": "開始する残高（%）",
+    "Customer groups (comma-separated)": "顧客グループ（カンマ区切り）",
+    "Reminder settings saved": "リマインダー設定を保存しました",
+    "Sample sent to {{email}}": "{{email}} にサンプルを送信しました",
+    "Balance OK": "残高十分",
+    "Paused until {{date}}": "{{date}} まで停止中",
+    "{{balance}} of {{baseline}} left ({{percent}}%)": "残り {{balance}} / {{baseline}}（{{percent}}%）",
+    "Emails go to: {{emails}}": "送信先：{{emails}}",
+    "No email address: this customer cannot be reminded.": "メールアドレスがないため、この顧客には送信できません。",
+    "Without an address: {{users}}": "アドレスなし：{{users}}",
+    "Last email: {{day}}": "最終送信：{{day}}",
+    "Last email {{day}} failed: {{error}}": "{{day}} の送信に失敗：{{error}}",
+    "Extra addresses for {{name}}": "{{name}} の追加アドレス",
+    "Extra addresses, comma-separated": "追加アドレス（カンマ区切り）",
+    "Resume reminders": "リマインダーを再開",
+    "Customer replied: pause {{days}} days": "返信あり：{{days}} 日間停止",
+    "Send me a sample": "サンプルを自分に送信"
   }
 }

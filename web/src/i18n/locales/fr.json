@@ -5637,6 +5637,27 @@
     "{{count}} on the primary route": "{{count}} sur la route principale",
     "Charged": "Facturé",
     "{{ratio}} of list": "{{ratio}} du prix catalogue",
-    "Paid with promotional credit: no cash charged": "Payé avec un crédit promotionnel : aucun paiement en espèces"
+    "Paid with promotional credit: no cash charged": "Payé avec un crédit promotionnel : aucun paiement en espèces",
+    "Balance reminders": "Rappels de solde",
+    "When a customer has this share of their last top-up balance left, we email them at once, then every day until they top up or you mark them as replied. You get a copy.": "Lorsqu'il reste à un client cette part de son solde après la dernière recharge, nous lui écrivons aussitôt, puis chaque jour jusqu'à ce qu'il recharge ou que vous indiquiez qu'il a répondu. Vous recevez une copie.",
+    "This server does not email customers. Only samples to you are sent.": "Ce serveur n'écrit pas aux clients. Seuls des exemples vous sont envoyés.",
+    "Send reminders": "Envoyer des rappels",
+    "Start at (%)": "Seuil (%)",
+    "Customer groups (comma-separated)": "Groupes de clients (séparés par des virgules)",
+    "Reminder settings saved": "Paramètres de rappel enregistrés",
+    "Sample sent to {{email}}": "Exemple envoyé à {{email}}",
+    "Balance OK": "Solde suffisant",
+    "Paused until {{date}}": "En pause jusqu'au {{date}}",
+    "{{balance}} of {{baseline}} left ({{percent}}%)": "Reste {{balance}} sur {{baseline}} ({{percent}} %)",
+    "Emails go to: {{emails}}": "Destinataires : {{emails}}",
+    "No email address: this customer cannot be reminded.": "Aucune adresse e-mail : ce client ne peut pas être prévenu.",
+    "Without an address: {{users}}": "Sans adresse : {{users}}",
+    "Last email: {{day}}": "Dernier e-mail : {{day}}",
+    "Last email {{day}} failed: {{error}}": "Échec de l'e-mail du {{day}} : {{error}}",
+    "Extra addresses for {{name}}": "Adresses supplémentaires pour {{name}}",
+    "Extra addresses, comma-separated": "Autres adresses, séparées par des virgules",
+    "Resume reminders": "Reprendre les rappels",
+    "Customer replied: pause {{days}} days": "Client a répondu : pause de {{days}} jours",
+    "Send me a sample": "M'envoyer un exemple"
   }
 }

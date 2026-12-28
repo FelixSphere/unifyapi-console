@@ -135,3 +135,46 @@ export const updateAdminEmailReplyTo = (replyTo: string) =>
   unwrap<{ reply_to: string }>(
     api.put('/api/admin-email/settings', { reply_to: replyTo })
   )
+
+export type BalanceReminderSettings = {
+  enabled: boolean
+  percent: number
+  groups: string
+}
+
+export type BalanceReminderCustomer = {
+  tenant_id: number
+  customer: string
+  balance: number
+  baseline: number
+  percent: number
+  low: boolean
+  paused_until: number
+  emails: string[]
+  no_email: string[]
+  extra_emails: string
+  sends: { day: string; email: string; error: string }[] | null
+}
+
+export const getBalanceReminders = () =>
+  unwrap<{
+    settings: BalanceReminderSettings
+    host_can_send: boolean
+    customers: BalanceReminderCustomer[]
+  }>(api.get('/api/admin-email/balance-reminders'))
+
+export const updateBalanceReminderSettings = (input: BalanceReminderSettings) =>
+  unwrap<BalanceReminderSettings>(
+    api.put('/api/admin-email/balance-reminders/settings', input)
+  )
+
+export const updateBalanceReminderContact = (
+  tenantId: number,
+  input: { extra_emails: string; paused_until: number }
+) =>
+  unwrap<null>(api.put(`/api/admin-email/balance-reminders/${tenantId}`, input))
+
+export const sendBalanceReminderSample = (tenantId: number) =>
+  unwrap<{ sent_to: string }>(
+    api.post(`/api/admin-email/balance-reminders/${tenantId}/sample`)
+  )

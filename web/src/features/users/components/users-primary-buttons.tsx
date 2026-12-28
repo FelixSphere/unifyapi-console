@@ -16,12 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Mail, Plus } from 'lucide-react'
+import { BellRing, Mail, Plus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 
-// UNIFYAPI-FORK: "Email templates" opens the admin-email template manager.
+// UNIFYAPI-FORK: the admin-email template manager and the
+// low-balance reminders open from here.
 import { useAdminEmail } from '../admin-email/compose-context'
 import { useUsers } from './users-provider'
 
@@ -41,6 +42,12 @@ export function UsersPrimaryButtons() {
         <Button size='sm' variant='outline' onClick={adminEmail.openTemplates}>
           <Mail className='h-4 w-4' />
           {t('Email templates')}
+        </Button>
+      )}
+      {adminEmail && (
+        <Button size='sm' variant='outline' onClick={adminEmail.openReminders}>
+          <BellRing className='h-4 w-4' />
+          <span className='max-sm:sr-only'>{t('Balance reminders')}</span>
         </Button>
       )}
       <Button size='sm' onClick={handleCreate}>

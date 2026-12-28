@@ -5707,6 +5707,27 @@
     "{{count}} on the primary route": "{{count}} on the primary route",
     "Charged": "Charged",
     "{{ratio}} of list": "{{ratio}} of list",
-    "Paid with promotional credit: no cash charged": "Paid with promotional credit: no cash charged"
+    "Paid with promotional credit: no cash charged": "Paid with promotional credit: no cash charged",
+    "Balance reminders": "Balance reminders",
+    "When a customer has this share of their last top-up balance left, we email them at once, then every day until they top up or you mark them as replied. You get a copy.": "When a customer has this share of their last top-up balance left, we email them at once, then every day until they top up or you mark them as replied. You get a copy.",
+    "This server does not email customers. Only samples to you are sent.": "This server does not email customers. Only samples to you are sent.",
+    "Send reminders": "Send reminders",
+    "Start at (%)": "Start at (%)",
+    "Customer groups (comma-separated)": "Customer groups (comma-separated)",
+    "Reminder settings saved": "Reminder settings saved",
+    "Sample sent to {{email}}": "Sample sent to {{email}}",
+    "Balance OK": "Balance OK",
+    "Paused until {{date}}": "Paused until {{date}}",
+    "{{balance}} of {{baseline}} left ({{percent}}%)": "{{balance}} of {{baseline}} left ({{percent}}%)",
+    "Emails go to: {{emails}}": "Emails go to: {{emails}}",
+    "No email address: this customer cannot be reminded.": "No email address: this customer cannot be reminded.",
+    "Without an address: {{users}}": "Without an address: {{users}}",
+    "Last email: {{day}}": "Last email: {{day}}",
+    "Last email {{day}} failed: {{error}}": "Last email {{day}} failed: {{error}}",
+    "Extra addresses for {{name}}": "Extra addresses for {{name}}",
+    "Extra addresses, comma-separated": "Extra addresses, comma-separated",
+    "Resume reminders": "Resume reminders",
+    "Customer replied: pause {{days}} days": "Customer replied: pause {{days}} days",
+    "Send me a sample": "Send me a sample"
   }
 }

@@ -23,6 +23,7 @@ export type ComposeRecipient = Pick<
 type AdminEmailContextValue = {
   openCompose: (recipients: ComposeRecipient[]) => void
   openTemplates: () => void
+  openReminders: () => void
 }
 
 export const AdminEmailContext =
@@ -31,28 +32,34 @@ export const AdminEmailContext =
 export type AdminEmailState = {
   recipients: ComposeRecipient[] | null
   templatesOpen: boolean
+  remindersOpen: boolean
   closeCompose: () => void
   setTemplatesOpen: (open: boolean) => void
+  setRemindersOpen: (open: boolean) => void
   value: AdminEmailContextValue
 }
 
 export function useAdminEmailState(): AdminEmailState {
   const [recipients, setRecipients] = useState<ComposeRecipient[] | null>(null)
   const [templatesOpen, setTemplatesOpen] = useState(false)
+  const [remindersOpen, setRemindersOpen] = useState(false)
   const openCompose = useCallback(
     (list: ComposeRecipient[]) => setRecipients(list.length ? list : null),
     []
   )
   const openTemplates = useCallback(() => setTemplatesOpen(true), [])
+  const openReminders = useCallback(() => setRemindersOpen(true), [])
   const value = useMemo(
-    () => ({ openCompose, openTemplates }),
-    [openCompose, openTemplates]
+    () => ({ openCompose, openTemplates, openReminders }),
+    [openCompose, openTemplates, openReminders]
   )
   return {
     recipients,
     templatesOpen,
+    remindersOpen,
     closeCompose: () => setRecipients(null),
     setTemplatesOpen,
+    setRemindersOpen,
     value,
   }
 }
