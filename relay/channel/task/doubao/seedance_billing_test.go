@@ -53,6 +53,16 @@ var listRates = []listRate{
 // 16:9 frames of the 2.5 and 2.6 series.
 var pixels = map[string]float64{"480p": 854 * 480, "720p": 1280 * 720, "1080p": 1920 * 1080, "4k": 3840 * 2160}
 
+// What ModelArk reports as the model of a task sent under each public name.
+var upstreamIDs = map[string]string{
+	"seedance-2.6":                 "dreamina-seedance-2-6-261215",
+	"seedance-2.6-flash":           "dreamina-seedance-2-6-flash-261215",
+	"seedance-2.5":                 "dreamina-seedance-2-5-260628",
+	"seedance-2.5-flash":           "dreamina-seedance-2-5-flash-261115",
+	"dreamina-seedance-2-5-260628": "dreamina-seedance-2-5-260628",
+	"doubao-seedance-2-5-260628":   "dreamina-seedance-2-5-260628",
+}
+
 func tokensFor(resolution string, seconds float64) int {
 	return int(pixels[resolution] * seconds * 24 / 1024)
 }
@@ -125,9 +135,8 @@ func TestSeedanceSettlesTheReportedTokensAtTheListRate(t *testing.T) {
 				assert.GreaterOrEqual(t, reservedUSD(t, tc.model, ratios), list*0.999999, "reserved less than the video costs")
 
 				for _, groupRatio := range []float64{1, 0.5} {
-					// The upstream model ID and the reserved ratios must not move the settlement.
 					task := finishedTask(t, tc.model, ratios, groupRatio, fmt.Sprintf(
-						`{"model":"dreamina-x","status":"succeeded","resolution":%q,"duration":7,"usage":{"completion_tokens":%d}}`, tc.resolution, tokens))
+						`{"model":%q,"status":"succeeded","resolution":%q,"duration":7,"usage":{"completion_tokens":%d}}`, upstreamIDs[tc.model], tc.resolution, tokens))
 					got := (&TaskAdaptor{}).AdjustBillingOnComplete(task, succeeded)
 					assert.InDelta(t, list*groupRatio*500000, got, 1)
 				}
