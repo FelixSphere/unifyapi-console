@@ -174,6 +174,11 @@ var unifyapiCatalog = []CatalogEntry{
 	{Model: "seedance-2.5", Vendor: "", PerCallUSD: 0.23112, PriceUnit: "second", Unverified: true, QuoteSource: "FlatKey list for a 720p 5 s task", QuoteDate: "2026-12-17"},
 	{Model: "doubao-seedance-2-5-260628", Vendor: "", PerCallUSD: 0.23112, PriceUnit: "second", Unverified: true, QuoteSource: "FlatKey list for a 720p 5 s task", QuoteDate: "2026-12-17"},
 	{Model: "dreamina-seedance-2-5-260628", Vendor: "", PerCallUSD: 0.23112, PriceUnit: "second", Unverified: true, QuoteSource: "FlatKey list for a 720p 5 s task", QuoteDate: "2026-12-17"},
+	// Same unit as 2.5: the 720p 16:9 second, which is 21600 tokens at BytePlus's
+	// list rate without video input ($11.70, $4.70 and $7.00 per million).
+	{Model: "seedance-2.6", Vendor: "", PerCallUSD: 0.25272, PriceUnit: "second", Unverified: true, QuoteSource: "https://docs.byteplus.com/en/docs/ModelArk/model-pricing", QuoteDate: "2026-12-28"},
+	{Model: "seedance-2.6-flash", Vendor: "", PerCallUSD: 0.10152, PriceUnit: "second", Unverified: true, QuoteSource: "https://docs.byteplus.com/en/docs/ModelArk/model-pricing", QuoteDate: "2026-12-28"},
+	{Model: "seedance-2.5-flash", Vendor: "", PerCallUSD: 0.1512, PriceUnit: "second", Unverified: true, QuoteSource: "https://docs.byteplus.com/en/docs/ModelArk/model-pricing", QuoteDate: "2026-12-28"},
 
 	// ---- unlisted vendor ----
 	{Model: "nano-banana-pro-preview", Vendor: "google", UpstreamModel: "gemini-3-pro-image", InputUSD: 2, OutputUSD: 120, CacheReadUSD: 0, CacheWriteUSD: 0},
