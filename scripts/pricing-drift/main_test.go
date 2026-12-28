@@ -153,13 +153,15 @@ func TestUnverifiableCountIsStable(t *testing.T) {
 	// 2026-10-17 added the four Seedance 2.0 names (seedance-2.0, seedance2.0-pro,
 	// seedance-2.0-fast, seedance-2.0-mini). models.dev carries no Seedance
 	// pricing at all; they are quoted off FlatKey and BytePlus instead.
-	require.Equal(t, 48, count,
+	// 2026-12-28 added seedance-2.6, seedance-2.6-flash and seedance-2.5-flash,
+	// quoted off BytePlus's price page.
+	require.Equal(t, 51, count,
 
 		"unverifiable entries require a documented reason and a maintained quote")
 	// The seedance 2.5 family joined this list on 2026-10-17: the supplier bills
 	// it per second, so a token price was the wrong unit rather than a wrong
 	// number. A per-second row must still carry a dated quote.
-	for _, name := range []string{"happyhorse-1.1-t2v", "happyhorse-1.1-i2v", "happyhorse-1.1-r2v", "MiniMax-H3", "MiniMax-H3-Max", "wan3.0-video", "wan3.0-video-prime", "seedance-2.5", "doubao-seedance-2-5-260628", "dreamina-seedance-2-5-260628"} {
+	for _, name := range []string{"happyhorse-1.1-t2v", "happyhorse-1.1-i2v", "happyhorse-1.1-r2v", "MiniMax-H3", "MiniMax-H3-Max", "wan3.0-video", "wan3.0-video-prime", "seedance-2.6", "seedance-2.6-flash", "seedance-2.5-flash", "seedance-2.5", "doubao-seedance-2-5-260628", "dreamina-seedance-2-5-260628"} {
 		entry, ok := ratio_setting.CatalogEntryFor(name)
 		require.True(t, ok)
 		require.Equal(t, "second", entry.PriceUnit)

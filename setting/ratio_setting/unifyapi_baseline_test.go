@@ -34,6 +34,7 @@ var publishedModels = []string{
 	"qwen3.7-flash",
 	"qwen3.8-omni-flash",
 	"wan3.0-video", "wan3.0-video-prime", "happyhorse-1.1-t2v", "happyhorse-1.1-i2v", "happyhorse-1.1-r2v", "MiniMax-H3", "MiniMax-H3-Max",
+	"seedance-2.6", "seedance-2.6-flash", "seedance-2.5-flash",
 	"seedance-2.5", "doubao-seedance-2-5-260628", "dreamina-seedance-2-5-260628",
 	"seedance-2.0", "seedance2.0-pro", "seedance-2.0-fast", "seedance-2.0-mini",
 
@@ -397,6 +398,7 @@ func TestDetectBaselineShadowCatchesEachWayTheDatabaseCanWin(t *testing.T) {
 func TestUnverifiedEntriesAreDeclared(t *testing.T) {
 	want := []string{
 		"wan3.0-video", "wan3.0-video-prime", "happyhorse-1.1-t2v", "happyhorse-1.1-i2v", "happyhorse-1.1-r2v", "MiniMax-H3", "MiniMax-H3-Max",
+		"seedance-2.6", "seedance-2.6-flash", "seedance-2.5-flash",
 		"seedance-2.5", "doubao-seedance-2-5-260628", "dreamina-seedance-2-5-260628",
 		"seedance-2.0", "seedance2.0-pro", "seedance-2.0-fast", "seedance-2.0-mini",
 
