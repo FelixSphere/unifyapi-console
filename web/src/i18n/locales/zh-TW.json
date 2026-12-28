@@ -5641,6 +5641,27 @@
     "{{count}} on the primary route": "主線路 {{count}} 項",
     "Charged": "收費",
     "{{ratio}} of list": "標價的 {{ratio}}",
-    "Paid with promotional credit: no cash charged": "使用推廣額度支付：未收取現金"
+    "Paid with promotional credit: no cash charged": "使用推廣額度支付：未收取現金",
+    "Balance reminders": "餘額提醒",
+    "When a customer has this share of their last top-up balance left, we email them at once, then every day until they top up or you mark them as replied. You get a copy.": "當客戶餘額降到上次儲值後餘額的這個比例時，立即寄送郵件，之後每天一次，直到客戶儲值或您標記為已回覆。您會收到一份副本。",
+    "This server does not email customers. Only samples to you are sent.": "此伺服器不會寄郵件給客戶，只會寄送範例給您。",
+    "Send reminders": "寄送提醒",
+    "Start at (%)": "開始提醒（%）",
+    "Customer groups (comma-separated)": "客戶分組（以逗號分隔）",
+    "Reminder settings saved": "提醒設定已儲存",
+    "Sample sent to {{email}}": "範例已寄至 {{email}}",
+    "Balance OK": "餘額充足",
+    "Paused until {{date}}": "暫停至 {{date}}",
+    "{{balance}} of {{baseline}} left ({{percent}}%)": "剩餘 {{balance}}，共 {{baseline}}（{{percent}}%）",
+    "Emails go to: {{emails}}": "收件人：{{emails}}",
+    "No email address: this customer cannot be reminded.": "沒有電子郵件，無法提醒此客戶。",
+    "Without an address: {{users}}": "沒有電子郵件的帳號：{{users}}",
+    "Last email: {{day}}": "最近一封：{{day}}",
+    "Last email {{day}} failed: {{error}}": "{{day}} 的郵件寄送失敗：{{error}}",
+    "Extra addresses for {{name}}": "{{name}} 的其他信箱",
+    "Extra addresses, comma-separated": "其他信箱，以逗號分隔",
+    "Resume reminders": "恢復提醒",
+    "Customer replied: pause {{days}} days": "客戶已回覆：暫停 {{days}} 天",
+    "Send me a sample": "寄一封範例給我"
   }
 }

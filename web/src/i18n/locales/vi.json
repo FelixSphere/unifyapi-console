@@ -5637,6 +5637,27 @@
     "{{count}} on the primary route": "{{count}} trên tuyến chính",
     "Charged": "Đã tính phí",
     "{{ratio}} of list": "{{ratio}} giá niêm yết",
-    "Paid with promotional credit: no cash charged": "Thanh toán bằng tín dụng khuyến mãi: không thu tiền mặt"
+    "Paid with promotional credit: no cash charged": "Thanh toán bằng tín dụng khuyến mãi: không thu tiền mặt",
+    "Balance reminders": "Nhắc nhở số dư",
+    "When a customer has this share of their last top-up balance left, we email them at once, then every day until they top up or you mark them as replied. You get a copy.": "Khi số dư của khách hàng còn tỷ lệ này so với sau lần nạp gần nhất, chúng tôi gửi email ngay, sau đó gửi mỗi ngày cho đến khi họ nạp tiền hoặc bạn đánh dấu đã trả lời. Bạn cũng nhận một bản sao.",
+    "This server does not email customers. Only samples to you are sent.": "Máy chủ này không gửi email cho khách hàng. Chỉ gửi email mẫu cho bạn.",
+    "Send reminders": "Gửi nhắc nhở",
+    "Start at (%)": "Bắt đầu ở (%)",
+    "Customer groups (comma-separated)": "Nhóm khách hàng (phân tách bằng dấu phẩy)",
+    "Reminder settings saved": "Đã lưu cài đặt nhắc nhở",
+    "Sample sent to {{email}}": "Đã gửi email mẫu đến {{email}}",
+    "Balance OK": "Số dư ổn",
+    "Paused until {{date}}": "Tạm dừng đến {{date}}",
+    "{{balance}} of {{baseline}} left ({{percent}}%)": "Còn {{balance}} trên {{baseline}} ({{percent}}%)",
+    "Emails go to: {{emails}}": "Gửi đến: {{emails}}",
+    "No email address: this customer cannot be reminded.": "Không có email: không thể nhắc khách hàng này.",
+    "Without an address: {{users}}": "Không có địa chỉ: {{users}}",
+    "Last email: {{day}}": "Email gần nhất: {{day}}",
+    "Last email {{day}} failed: {{error}}": "Email ngày {{day}} thất bại: {{error}}",
+    "Extra addresses for {{name}}": "Địa chỉ bổ sung cho {{name}}",
+    "Extra addresses, comma-separated": "Địa chỉ bổ sung, phân tách bằng dấu phẩy",
+    "Resume reminders": "Tiếp tục nhắc nhở",
+    "Customer replied: pause {{days}} days": "Khách đã trả lời: tạm dừng {{days}} ngày",
+    "Send me a sample": "Gửi cho tôi email mẫu"
   }
 }

@@ -523,6 +523,24 @@ and in `web/` `features/users/index.tsx`, `users-columns.tsx`,
 `data-table-bulk-actions.tsx` and `users-primary-buttons.tsx`; the dialogs are
 new files in `features/users/admin-email/`.
 
+### Low-balance reminders to large customers (unreleased)
+
+When a wallet in the configured User Groups falls to a set share (25% by
+default) of its balance right after the last top-up, every enabled login with
+an address is emailed at once, then daily from 10:00 Beijing time until the
+wallet is topped up or an admin marks the customer as replied (3-day pause).
+The operator's Reply-To address gets a copy, which says so when the customer
+has no address on file. Settings are `balance_reminder.enabled`, `.percent`
+and `.groups` (root), edited in Users > Balance reminders. Nothing is sent to
+customers unless the host also has `UNIFYAPI_RETENTION_EMAIL=on`, because
+staging holds production's options and customer addresses. Two tables, ours:
+`balance_reminders` and `balance_reminder_sends` (one row per address per day,
+claimed before the send). Files `unifyapi_balance_reminder*.go` and
+`balance-reminders-dialog.tsx`; touch points `main.go`,
+`router/unifyapi_admin_email.go` and `users-primary-buttons.tsx`. The upstream
+notice (`checkAndSendQuotaNotify`, a fixed amount, sent on a request) is
+unchanged.
+
 ### Hide upstream identity (unreleased)
 
 A channel whose upstream is a reseller passes the reseller's answer on as it

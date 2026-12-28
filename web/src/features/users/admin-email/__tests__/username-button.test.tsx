@@ -131,6 +131,7 @@ describe('Users table username opens Send email', () => {
         value={{
           openCompose: (r) => opened.push(r),
           openTemplates: () => {},
+          openReminders: () => {},
         }}
       >
         <div onClick={() => rowClicks++}>

@@ -45,6 +45,10 @@ func TestOnlyStaffCanReachTheAdminEmailRoutes(t *testing.T) {
 		{http.MethodPost, "/api/admin-email/send", `{"subject":"s","body":"b","user_ids":[1]}`},
 		{http.MethodGet, "/api/admin-email/sends", ""},
 		{http.MethodPut, "/api/admin-email/settings", `{"reply_to":"x@example.com"}`},
+		{http.MethodGet, "/api/admin-email/balance-reminders", ""},
+		{http.MethodPut, "/api/admin-email/balance-reminders/settings", `{"enabled":true,"percent":25,"groups":"x"}`},
+		{http.MethodPut, "/api/admin-email/balance-reminders/1", `{"paused_until":1}`},
+		{http.MethodPost, "/api/admin-email/balance-reminders/1/sample", ""},
 	}
 	call := func(method, path, body, credential string) *httptest.ResponseRecorder {
 		request := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -79,4 +83,6 @@ func TestOnlyStaffCanReachTheAdminEmailRoutes(t *testing.T) {
 	// The Reply-To option is an option write: root only.
 	setting := call(http.MethodPut, "/api/admin-email/settings", `{"reply_to":"x@example.com"}`, adminSession)
 	assert.Equal(t, http.StatusForbidden, setting.Code, setting.Body.String())
+	reminders := call(http.MethodPut, "/api/admin-email/balance-reminders/settings", `{"enabled":true,"percent":25,"groups":"x"}`, adminSession)
+	assert.Equal(t, http.StatusForbidden, reminders.Code, reminders.Body.String())
 }
