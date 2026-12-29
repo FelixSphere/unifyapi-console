@@ -1290,7 +1290,7 @@ upstream files, all marked `UNIFYAPI-FORK`: `service/text_quota.go`,
 `components/columns/common-logs-columns.tsx` and all seven locale files
 (three strings). No schema change.
 
-## Image models show how to draw, and a missing model is named
+### Image models show how to draw, and a missing model is named (unreleased)
 
 The model page showed a chat sample asking an image model to explain quantum
 entanglement, and a request to `/v1/images/generations` without a `model` was
