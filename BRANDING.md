@@ -1289,3 +1289,25 @@ upstream files, all marked `UNIFYAPI-FORK`: `service/text_quota.go`,
 `features/usage-logs/types.ts`,
 `components/columns/common-logs-columns.tsx` and all seven locale files
 (three strings). No schema change.
+
+## Image models show how to draw, and a missing model is named
+
+The model page showed a chat sample asking an image model to explain quantum
+entanglement, and a request to `/v1/images/generations` without a `model` was
+refused as a call to `dall-e`, upstream's default, which nothing here serves.
+
+- **Missing model**: `/v1/images/generations` with no `model` is now a 400
+  "Model name not specified" for every key, instead of a 403 or 503 naming
+  `dall-e`.
+- **Catalogue**: Gemini image models advertise `image-generation` first, then
+  their Gemini and chat endpoints; `gpt-image-*` advertises
+  `image-generation` only, because it has no chat endpoint. Metadata only:
+  nothing on the relay path reads it.
+- **Samples**: every sample of an image model asks for a picture, and the
+  image and Gemini samples save the base64 image the API returns (they printed
+  a `url` that is never sent).
+
+New files are tests only. Touch points in upstream files:
+`middleware/distributor.go`, `common/model.go`, `common/endpoint_type.go`,
+`web/src/features/pricing/components/model-details-api.tsx`. No schema or
+setting change.

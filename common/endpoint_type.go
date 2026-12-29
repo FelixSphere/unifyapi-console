@@ -58,6 +58,10 @@ func GetEndpointTypesByChannelType(channelType int, modelName string) []constant
 		// add to first
 		endpointTypes = append([]constant.EndpointType{constant.EndpointTypeImageGeneration}, endpointTypes...)
 	}
+	// UNIFYAPI-FORK: same reason as the video branch below. Metadata only.
+	if IsImageOnlyModel(modelName) {
+		endpointTypes = []constant.EndpointType{constant.EndpointTypeImageGeneration}
+	}
 	// UNIFYAPI-FORK: a video-generation model has no chat endpoint, so replace
 	// the list rather than prepending to it the way the image branch above
 	// does. Same defect #204 fixed for TypeSafe, reached through the model

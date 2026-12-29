@@ -12,10 +12,16 @@ var (
 	ImageGenerationModels = []string{
 		"dall-e-3",
 		"dall-e-2",
-		"gpt-image-1",
+		"gpt-image-",
 		"prefix:imagen-",
 		"flux-",
 		"flux.1-",
+		// UNIFYAPI-FORK: Gemini models that draw. /v1/images/generations
+		// serves them through generateContent (#347).
+		"flash-image",
+		"flash-lite-image",
+		"pro-image",
+		"nano-banana",
 	}
 	OpenAITextModels = []string{
 		"gpt-",
@@ -62,6 +68,12 @@ func IsImageGenerationModel(modelName string) bool {
 		}
 	}
 	return false
+}
+
+// IsImageOnlyModel reports whether an image model has no chat endpoint. Gemini
+// image models also answer chat/completions; OpenAI's GPT Image models do not.
+func IsImageOnlyModel(modelName string) bool {
+	return strings.Contains(strings.ToLower(modelName), "gpt-image-")
 }
 
 // IsVideoGenerationModel reports whether a model only generates video.

@@ -549,7 +549,12 @@ func getModelRequest(c *gin.Context) (*ModelRequest, bool, error) {
 		}
 	}
 	if strings.HasPrefix(c.Request.URL.Path, "/v1/images/generations") {
-		modelRequest.Model = common.GetStringIfEmpty(modelRequest.Model, "dall-e")
+		// UNIFYAPI-FORK: a request that names no model is told so. Upstream
+		// assumes "dall-e", which nothing here serves, so a vendor key was
+		// refused for a model its owner never asked for.
+		if modelRequest.Model == "" {
+			return nil, false, errors.New(i18n.T(c, i18n.MsgDistributorModelNameRequired))
+		}
 	} else if strings.HasPrefix(c.Request.URL.Path, "/v1/images/edits") {
 		//modelRequest.Model = common.GetStringIfEmpty(c.PostForm("model"), "gpt-image-1")
 		contentType := c.ContentType()
