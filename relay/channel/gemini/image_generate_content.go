@@ -1,6 +1,7 @@
 package gemini
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -72,7 +73,98 @@ func badImageRequest(message string) error {
 	return types.NewErrorWithStatusCode(errors.New(message), types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 }
 
-func convertImageRequestToGenerateContent(request dto.ImageRequest) (*dto.GeminiChatRequest, error) {
+// Image input types Gemini documents. Anything else is refused here, where the
+// reason can be named, instead of coming back as a vague upstream error.
+var geminiInputImageTypes = map[string]bool{
+	"image/png":  true,
+	"image/jpeg": true,
+	"image/jpg":  true,
+	"image/webp": true,
+	"image/heic": true,
+	"image/heif": true,
+}
+
+// isEmptyJSON treats null, "", [] and {} as an absent field: clients that
+// serialise every field of a struct send them on plain text requests.
+func isEmptyJSON(raw json.RawMessage) bool {
+	switch strings.TrimSpace(string(raw)) {
+	case "", "null", `""`, "[]", "{}":
+		return true
+	}
+	return false
+}
+
+// inputImageRefs reads the shapes clients use for input images: a string, an
+// object, or an array of either. A string is an http(s) URL, a data URI or
+// bare base64; an object names one of them as image_url, url or b64_json.
+func inputImageRefs(raw json.RawMessage) ([]string, error) {
+	if isEmptyJSON(raw) {
+		return nil, nil
+	}
+	invalid := badImageRequest("image must be a URL, a data URI, base64 data, or an array of them")
+	var value any
+	if err := common.Unmarshal(raw, &value); err != nil {
+		return nil, invalid
+	}
+	var refs []string
+	var collect func(v any) error
+	collect = func(v any) error {
+		switch item := v.(type) {
+		case nil:
+			return nil
+		case string:
+			if item = strings.TrimSpace(item); item != "" {
+				refs = append(refs, item)
+			}
+			return nil
+		case []any:
+			for _, element := range item {
+				if err := collect(element); err != nil {
+					return err
+				}
+			}
+			return nil
+		case map[string]any:
+			if _, ok := item["file_id"]; ok {
+				return badImageRequest("file_id is not supported for input images; send a URL or base64 data")
+			}
+			for _, key := range []string{"image_url", "url", "b64_json"} {
+				if nested, ok := item[key]; ok {
+					return collect(nested)
+				}
+			}
+		}
+		return invalid
+	}
+	if err := collect(value); err != nil {
+		return nil, err
+	}
+	return refs, nil
+}
+
+func inputImageParts(c *gin.Context, request dto.ImageRequest) ([]dto.GeminiPart, error) {
+	var parts []dto.GeminiPart
+	for _, raw := range []json.RawMessage{request.Image, request.Images} {
+		refs, err := inputImageRefs(raw)
+		if err != nil {
+			return nil, err
+		}
+		for _, ref := range refs {
+			position := len(parts) + 1
+			data, mimeType, err := service.GetBase64Data(c, types.NewFileSourceFromData(ref, ""), "loading input image for Gemini")
+			if err != nil {
+				return nil, badImageRequest(fmt.Sprintf("input image %d could not be read: %s", position, err.Error()))
+			}
+			if !geminiInputImageTypes[strings.ToLower(mimeType)] {
+				return nil, badImageRequest(fmt.Sprintf("input image %d is not a supported image (type %q); use PNG, JPEG, WebP or HEIC", position, mimeType))
+			}
+			parts = append(parts, dto.GeminiPart{InlineData: &dto.GeminiInlineData{MimeType: mimeType, Data: data}})
+		}
+	}
+	return parts, nil
+}
+
+func convertImageRequestToGenerateContent(c *gin.Context, request dto.ImageRequest) (*dto.GeminiChatRequest, error) {
 	if strings.TrimSpace(request.Prompt) == "" {
 		return nil, badImageRequest("prompt is required")
 	}
@@ -85,15 +177,21 @@ func convertImageRequestToGenerateContent(request dto.ImageRequest) (*dto.Gemini
 	if request.Stream != nil && *request.Stream {
 		return nil, badImageRequest("stream is not supported for this model on /v1/images/generations")
 	}
-	if len(request.Image) > 0 || len(request.Images) > 0 {
-		return nil, badImageRequest("input images are not supported on /v1/images/generations for this model; use /v1/chat/completions")
+	if !isEmptyJSON(request.Mask) {
+		return nil, badImageRequest("mask is not supported for this model; describe the area to change in the prompt")
 	}
+	parts := []dto.GeminiPart{{Text: request.Prompt}}
+	imageParts, err := inputImageParts(c, request)
+	if err != nil {
+		return nil, err
+	}
+	parts = append(parts, imageParts...)
 
 	geminiRequest := &dto.GeminiChatRequest{
 		Contents: []dto.GeminiChatContent{
 			{
 				Role:  "user",
-				Parts: []dto.GeminiPart{{Text: request.Prompt}},
+				Parts: parts,
 			},
 		},
 		GenerationConfig: dto.GeminiChatGenerationConfig{
