@@ -1323,16 +1323,19 @@ token price is pre-charged as 250000 tokens, so a task cost 250000 tokens for
 every second of video, and nothing corrected it when the task finished.
 
 - **Reservation**: the tokens of the requested length and resolution, as the
-  Doubao Video adaptor already did. An unknown resolution counts as 4k and a
-  missing length as 15 s.
+  Doubao Video adaptor already did. An unknown resolution counts as 4k at the
+  dearest rate and a missing length as 15 s.
 - **Settlement**: `usage.completion_tokens` (else `total_tokens`) x the
   request-time price x the customer's ratio, in the adaptor's
   `AdjustBillingOnComplete`. No usage keeps the reservation; a failed task is
   refunded in full. Per-second models are untouched.
-- **Price**: the four rows are now BytePlus's list price.
+- **Price**: the four rows are now BytePlus's list price. 2.0 and 2.0-pro
+  charge 1080p and 4k at their own list rates on both adaptors; the submit-time
+  ratio `resolution_rate` carries the requested resolution's rate to the
+  settlement.
 
 New file: `relay/channel/task/sora/unifyapi_seedance20_billing.go`. Touch points:
 `relay/channel/task/sora/adaptor.go` (marked `UNIFYAPI-FORK`),
 `relay/channel/task/sora/flatkey_seedance.go`,
-`relay/channel/task/doubao/seedance_billing.go`,
+`relay/channel/task/doubao/seedance_billing.go`, `adaptor.go`,
 `setting/ratio_setting/unifyapi_catalog.go`. No schema or setting change.

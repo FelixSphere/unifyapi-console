@@ -23,7 +23,7 @@ import (
 // seedance20Reservation reserves the tokens of the requested video. The
 // per-second multipliers of flatkeySeedanceBillingRatios do not apply here:
 // on a token price they multiply a fixed 250000-token pre-charge.
-func seedance20Reservation(c *gin.Context, req relaycommon.TaskSubmitReq) map[string]float64 {
+func seedance20Reservation(c *gin.Context, name string, req relaycommon.TaskSubmitReq) map[string]float64 {
 	body := flatkeySeedanceBody(c, req)
 	readable := body != nil
 	if !readable {
@@ -56,7 +56,7 @@ func seedance20Reservation(c *gin.Context, req relaycommon.TaskSubmitReq) map[st
 			hasVideo = true
 		}
 	}
-	return doubao.Seedance20Reservation(min(seconds, relaycommon.MaxTaskDurationSeconds), resolution, hasVideo)
+	return doubao.Seedance20Reservation(name, min(seconds, relaycommon.MaxTaskDurationSeconds), resolution, hasVideo)
 }
 
 // AdjustBillingOnComplete settles a finished Seedance 2.0 task on the tokens

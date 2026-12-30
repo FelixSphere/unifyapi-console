@@ -151,11 +151,12 @@ var unifyapiCatalog = []CatalogEntry{
 	//
 	// The rows are BytePlus's own list price for 480p/720p without video input
 	// (operator decision, 2026-12-30; they used to be list / 0.8). Unlike 2.5
-	// these stay token-billed at one flat rate for every resolution. A task
-	// reserves the tokens of the requested video and settles on the tokens the
-	// upstream reports, on the sora/FlatKey and the BytePlus adaptor alike
-	// (relay/channel/task/doubao/seedance_billing.go). Do not add them to
-	// doubao's videoPriceTable: its ratios are for per-second models.
+	// these stay token-billed. A task reserves the tokens of the requested video
+	// and settles on the tokens the upstream reports, on the sora/FlatKey and the
+	// BytePlus adaptor alike (relay/channel/task/doubao/seedance_billing.go).
+	// 2.0 and 2.0-pro multiply the row by the list rate of the requested
+	// resolution: $7.70 at 1080p, $4.00 at 4k. Those rates are in
+	// seedance20RateRatio there; change them together with these rows.
 	//
 	// We publish "seedance2.0-pro" without the hyphen that FlatKey's
 	// "seedance-2.0-pro" carries. The catalog has to key on the name we publish.

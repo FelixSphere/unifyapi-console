@@ -93,9 +93,14 @@ func TestFlatkeySeedanceEndToEnd(t *testing.T) {
 			reserved: 5 * 10044 * 3.5 / 2 * 0.85, charged: 50638 * 3.5 / 1e6 * 500000 * 0.85,
 		},
 		{
-			name: "pro settles above its reservation", groupRatio: 1, finished: `{"id":"video-1","status":"completed","usage":{"total_tokens":243000}}`,
+			name: "pro settles above its reservation", groupRatio: 1, finished: `{"id":"video-1","status":"completed","usage":{"total_tokens":120000}}`,
 			body:     `{"model":"seedance2.0-pro","prompt":"x","duration":5}`,
-			reserved: 108000 * 3.5, charged: 243000 * 3.5,
+			reserved: 108000 * 3.5, charged: 120000 * 3.5,
+		},
+		{
+			name: "pro at 1080p", groupRatio: 0.85, finished: `{"id":"video-1","status":"completed","usage":{"total_tokens":245025}}`,
+			body:     `{"model":"seedance2.0-pro","prompt":"x","resolution":"1080p","duration":5}`,
+			reserved: 243000 * 7.7 / 2 * 0.85, charged: 245025 * 7.7 / 2 * 0.85,
 		},
 		{
 			name: "no usage keeps the reservation", groupRatio: 1, finished: `{"id":"video-1","status":"completed"}`,

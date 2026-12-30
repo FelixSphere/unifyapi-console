@@ -177,7 +177,7 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 			// BuildRequestBody refuses the same request, so nothing is sent.
 			payload = &requestPayload{}
 		}
-		return seedanceReservation(family, payload)
+		return seedanceReservation(family, info.OriginModelName, payload)
 	}
 
 	resolution, _ := req.Metadata["resolution"].(string)

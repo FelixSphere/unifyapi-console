@@ -109,7 +109,7 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 	// UNIFYAPI-FORK: the 2.0 family is priced per token, not per second. See
 	// unifyapi_seedance20_billing.go.
 	if doubao.IsSeedance20(info.OriginModelName) && !info.PriceData.UsePrice {
-		return seedance20Reservation(c, req)
+		return seedance20Reservation(c, info.OriginModelName, req)
 	}
 	if isFlatkeySeedance(a.baseURL, info.UpstreamModelName) {
 		if ratios := flatkeySeedanceBillingRatios(c, req); ratios != nil {
