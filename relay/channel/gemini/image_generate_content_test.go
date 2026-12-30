@@ -95,7 +95,7 @@ func TestConvertImageRequestGeminiImageModelRejectsWhatItCannotServe(t *testing.
 	cases := map[string]dto.ImageRequest{
 		"n>1":    {Prompt: "p", N: common.GetPointer(uint(2))},
 		"stream": {Prompt: "p", Stream: common.GetPointer(true)},
-		"image":  {Prompt: "p", Image: []byte(`"https://example.com/a.png"`)},
+		"mask":   {Prompt: "p", Image: []byte(`"` + inputPNG + `"`), Mask: []byte(`"` + inputPNG + `"`)},
 		"prompt": {Prompt: "  "},
 	}
 	for name, request := range cases {
