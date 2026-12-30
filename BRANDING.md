@@ -1296,6 +1296,9 @@ The model page showed a chat sample asking an image model to explain quantum
 entanglement, and a request to `/v1/images/generations` without a `model` was
 refused as a call to `dall-e`, upstream's default, which nothing here serves.
 
+- **Input images**: `/v1/images/generations` on Gemini image models accepts
+  `image` / `images` (URL, data URI, base64, or OpenAI `image_url` objects) and
+  edits them; it used to answer 400. `mask` is refused, empty fields are ignored.
 - **Missing model**: `/v1/images/generations` with no `model` is now a 400
   "Model name not specified" for every key, instead of a 403 or 503 naming
   `dall-e`.
