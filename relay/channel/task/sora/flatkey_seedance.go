@@ -92,10 +92,9 @@ const (
 	flatkeySeedanceMaxResolution     = 2.4603
 )
 
-// flatkeySeedanceBillingRatios reads resolution and duration from the body
-// exactly as it will be sent upstream, so the estimate and FlatKey's charge
-// are computed from the same fields.
-func flatkeySeedanceBillingRatios(c *gin.Context, req relaycommon.TaskSubmitReq) map[string]float64 {
+// flatkeySeedanceBody is the JSON body exactly as it will be sent upstream, or
+// nil when the request is not readable JSON.
+func flatkeySeedanceBody(c *gin.Context, req relaycommon.TaskSubmitReq) map[string]interface{} {
 	if !strings.HasPrefix(c.GetHeader("Content-Type"), "application/json") {
 		return nil
 	}
@@ -112,6 +111,16 @@ func flatkeySeedanceBillingRatios(c *gin.Context, req relaycommon.TaskSubmitReq)
 		return nil
 	}
 	normalizeFlatkeySeedance(body, req)
+	return body
+}
+
+// flatkeySeedanceBillingRatios reads resolution and duration from the sent
+// body, so the estimate and FlatKey's charge are computed from the same fields.
+func flatkeySeedanceBillingRatios(c *gin.Context, req relaycommon.TaskSubmitReq) map[string]float64 {
+	body := flatkeySeedanceBody(c, req)
+	if body == nil {
+		return nil
+	}
 
 	resolution := flatkeySeedanceDefaultResolution
 	if value, ok := body["resolution"].(string); ok && strings.TrimSpace(value) != "" {
