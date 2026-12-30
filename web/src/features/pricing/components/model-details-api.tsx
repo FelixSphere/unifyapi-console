@@ -80,6 +80,16 @@ type SampleContext = {
   modelName: string
   endpointType: string
   endpointPath: string
+  generatesImages: boolean
+}
+
+// UNIFYAPI-FORK: an image model asked for text answers in words, so its
+// samples ask for a picture whichever endpoint they use.
+const TEXT_PROMPT = 'Explain quantum entanglement in one paragraph.'
+const IMAGE_PROMPT = 'A serene koi pond at sunset, ukiyo-e style.'
+
+function samplePrompt(ctx: SampleContext): string {
+  return ctx.generatesImages ? IMAGE_PROMPT : TEXT_PROMPT
 }
 
 function buildChatSample(lang: Lang, ctx: SampleContext): string {
@@ -88,7 +98,7 @@ function buildChatSample(lang: Lang, ctx: SampleContext): string {
   const isReasoning = /^o[1-4]|reasoning|thinking|deepseek-r/i.test(
     ctx.modelName
   )
-  const userMessage = 'Explain quantum entanglement in one paragraph.'
+  const userMessage = samplePrompt(ctx)
 
   const bodyJson = isResponses
     ? JSON.stringify({ model: ctx.modelName, input: userMessage }, null, 2)
@@ -96,7 +106,7 @@ function buildChatSample(lang: Lang, ctx: SampleContext): string {
         {
           model: ctx.modelName,
           messages: [{ role: 'user', content: userMessage }],
-          ...(isReasoning ? {} : { temperature: 0.7 }),
+          ...(isReasoning || ctx.generatesImages ? {} : { temperature: 0.7 }),
         },
         null,
         2
@@ -160,7 +170,7 @@ function buildChatSample(lang: Lang, ctx: SampleContext): string {
 
 function buildAnthropicSample(lang: Lang, ctx: SampleContext): string {
   const url = `${ctx.baseUrl}${ctx.endpointPath}`
-  const userMessage = 'Explain quantum entanglement in one paragraph.'
+  const userMessage = samplePrompt(ctx)
 
   if (lang === 'curl') {
     const body = JSON.stringify(
@@ -236,9 +246,68 @@ function buildAnthropicSample(lang: Lang, ctx: SampleContext): string {
   ].join('\n')
 }
 
+function buildGeminiImageSample(lang: Lang, ctx: SampleContext): string {
+  const url = `${ctx.baseUrl}${ctx.endpointPath}`
+  const bodyJson = JSON.stringify(
+    {
+      contents: [{ role: 'user', parts: [{ text: IMAGE_PROMPT }] }],
+      generationConfig: { responseModalities: ['TEXT', 'IMAGE'] },
+    },
+    null,
+    2
+  )
+
+  if (lang === 'curl') {
+    return [
+      `curl ${url} \\`,
+      `  -H "x-goog-api-key: $${ctx.apiKeyEnv}" \\`,
+      `  -H "Content-Type: application/json" \\`,
+      `  -d '${bodyJson.replace(/\n/g, '\n     ')}'`,
+    ].join('\n')
+  }
+  if (lang === 'python') {
+    return [
+      'import base64',
+      '',
+      'import requests',
+      '',
+      'response = requests.post(',
+      `    "${url}",`,
+      '    headers={"x-goog-api-key": "<YOUR_API_KEY>"},',
+      `    json=${bodyJson.replace(/\n/g, '\n    ')},`,
+      ')',
+      '',
+      'for part in response.json()["candidates"][0]["content"]["parts"]:',
+      '    if "inlineData" in part:',
+      '        with open("image.png", "wb") as f:',
+      '            f.write(base64.b64decode(part["inlineData"]["data"]))',
+    ].join('\n')
+  }
+  return [
+    `import { writeFile } from 'node:fs/promises'`,
+    '',
+    `const response = await fetch('${url}', {`,
+    `  method: 'POST',`,
+    `  headers: {`,
+    `    'x-goog-api-key': process.env.${ctx.apiKeyEnv}${lang === 'typescript' ? '!' : ''},`,
+    `    'Content-Type': 'application/json',`,
+    `  },`,
+    `  body: JSON.stringify(${bodyJson.replace(/\n/g, '\n  ')}),`,
+    `})`,
+    '',
+    `const data = await response.json()`,
+    `for (const part of data.candidates[0].content.parts) {`,
+    `  if (part.inlineData) {`,
+    `    await writeFile('image.png', Buffer.from(part.inlineData.data, 'base64'))`,
+    `  }`,
+    `}`,
+  ].join('\n')
+}
+
 function buildGeminiSample(lang: Lang, ctx: SampleContext): string {
+  if (ctx.generatesImages) return buildGeminiImageSample(lang, ctx)
   const url = `${ctx.baseUrl}${ctx.endpointPath}?key=$${ctx.apiKeyEnv}`
-  const userMessage = 'Explain quantum entanglement in one paragraph.'
+  const userMessage = samplePrompt(ctx)
 
   if (lang === 'curl') {
     const body = JSON.stringify(
@@ -353,7 +422,7 @@ function buildEmbeddingSample(lang: Lang, ctx: SampleContext): string {
 
 function buildImageSample(lang: Lang, ctx: SampleContext): string {
   const url = `${ctx.baseUrl}${ctx.endpointPath}`
-  const prompt = 'A serene koi pond at sunset, ukiyo-e style.'
+  const prompt = IMAGE_PROMPT
 
   if (lang === 'curl') {
     const body = JSON.stringify(
@@ -370,6 +439,8 @@ function buildImageSample(lang: Lang, ctx: SampleContext): string {
   }
   if (lang === 'python') {
     return [
+      'import base64',
+      '',
       'from openai import OpenAI',
       '',
       `client = OpenAI(base_url="${ctx.baseUrl}/v1", api_key="<YOUR_API_KEY>")`,
@@ -381,11 +452,13 @@ function buildImageSample(lang: Lang, ctx: SampleContext): string {
       `    n=1,`,
       ')',
       '',
-      'print(response.data[0].url)',
+      'with open("image.png", "wb") as f:',
+      '    f.write(base64.b64decode(response.data[0].b64_json))',
     ].join('\n')
   }
   if (lang === 'typescript') {
     return [
+      `import { writeFile } from 'node:fs/promises'`,
       `import OpenAI from 'openai'`,
       '',
       `const client = new OpenAI({`,
@@ -400,10 +473,12 @@ function buildImageSample(lang: Lang, ctx: SampleContext): string {
       `  n: 1,`,
       `})`,
       '',
-      `console.log(response.data[0].url)`,
+      `await writeFile('image.png', Buffer.from(response.data![0].b64_json!, 'base64'))`,
     ].join('\n')
   }
   return [
+    `import { writeFile } from 'node:fs/promises'`,
+    '',
     `const response = await fetch('${url}', {`,
     `  method: 'POST',`,
     `  headers: {`,
@@ -419,11 +494,11 @@ function buildImageSample(lang: Lang, ctx: SampleContext): string {
     `})`,
     '',
     `const data = await response.json()`,
-    `console.log(data.data[0].url)`,
+    `await writeFile('image.png', Buffer.from(data.data[0].b64_json, 'base64'))`,
   ].join('\n')
 }
 
-function buildSample(
+export function buildSample(
   lang: Lang,
   endpointType: string,
   ctx: SampleContext
@@ -493,6 +568,7 @@ function CodeSamplesSection(props: {
     modelName: props.model.model_name || '',
     endpointType: activeEndpoint.type,
     endpointPath: activeEndpoint.path,
+    generatesImages: endpoints.some((e) => e.type === 'image-generation'),
   })
 
   return (
