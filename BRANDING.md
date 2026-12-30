@@ -1314,3 +1314,25 @@ New files are tests only. Touch points in upstream files:
 `middleware/distributor.go`, `common/model.go`, `common/endpoint_type.go`,
 `web/src/features/pricing/components/model-details-api.tsx`. No schema or
 setting change.
+
+### Seedance 2.0 on a FlatKey channel is charged its tokens (unreleased)
+
+`seedance-2.0`, `seedance2.0-pro`, `-fast` and `-mini` are priced per token, but
+the Sora adaptor sized them with the per-second multipliers of Seedance 2.5. A
+token price is pre-charged as 250000 tokens, so a task cost 250000 tokens for
+every second of video, and nothing corrected it when the task finished.
+
+- **Reservation**: the tokens of the requested length and resolution, as the
+  Doubao Video adaptor already did. An unknown resolution counts as 4k and a
+  missing length as 15 s.
+- **Settlement**: `usage.completion_tokens` (else `total_tokens`) x the
+  request-time price x the customer's ratio, in the adaptor's
+  `AdjustBillingOnComplete`. No usage keeps the reservation; a failed task is
+  refunded in full. Per-second models are untouched.
+- **Price**: the four rows are now BytePlus's list price.
+
+New file: `relay/channel/task/sora/unifyapi_seedance20_billing.go`. Touch points:
+`relay/channel/task/sora/adaptor.go` (marked `UNIFYAPI-FORK`),
+`relay/channel/task/sora/flatkey_seedance.go`,
+`relay/channel/task/doubao/seedance_billing.go`,
+`setting/ratio_setting/unifyapi_catalog.go`. No schema or setting change.
