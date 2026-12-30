@@ -6,12 +6,12 @@ GNU Affero General Public License v3.0 or later. See LICENSE and NOTICE.
 Upstream: https://github.com/QuantumNous/new-api
 Fork changes are catalogued in BRANDING.md (AGPLv3 s.7(c) change marking).
 */
-import './dom-env'
-
 import { test } from 'bun:test'
 import assert from 'node:assert/strict'
 
-import { buildSample } from '../model-details-api'
+import './dom-env'
+
+const { buildSample } = await import('../model-details-api')
 
 const LANGS = ['curl', 'python', 'typescript', 'javascript'] as const
 const PATHS: Record<string, string> = {
