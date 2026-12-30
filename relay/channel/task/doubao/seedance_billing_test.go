@@ -228,11 +228,11 @@ func TestSeedance20ReservesTheRequestedVideoAndSettlesFlatTokens(t *testing.T) {
 		wantQuota      int // tokens x catalogue USD/M x 0.5
 		listUSD        float64
 	}{
-		{"seedance-2.0", `{"model":"seedance-2.0","prompt":"x","duration":5}`, 108000, 108000, 472500, 0.756},
-		{"seedance-2.0", `{"model":"seedance-2.0","prompt":"x","resolution":"1080p","duration":5}`, 243000, 243000, 1063125, 1.8711},
-		{"seedance-2.0", `{"model":"seedance-2.0","prompt":"x","resolution":"4k","duration":15}`, 2916000, 2916000, 12757500, 11.664},
-		{"seedance-2.0-fast", `{"model":"seedance-2.0-fast","prompt":"x"}`, 324000, 108000, 378000, 0.6048},
-		{"seedance-2.0-mini", `{"model":"seedance-2.0-mini","prompt":"x","resolution":"480p","duration":4}`, 40176, 40176, 87885, 0.140616},
+		{"seedance-2.0", `{"model":"seedance-2.0","prompt":"x","duration":5}`, 108000, 108000, 378000, 0.756},
+		{"seedance-2.0", `{"model":"seedance-2.0","prompt":"x","resolution":"1080p","duration":5}`, 243000, 243000, 850500, 1.8711},
+		{"seedance-2.0", `{"model":"seedance-2.0","prompt":"x","resolution":"4k","duration":15}`, 2916000, 2916000, 10206000, 11.664},
+		{"seedance-2.0-fast", `{"model":"seedance-2.0-fast","prompt":"x"}`, 324000, 108000, 302400, 0.6048},
+		{"seedance-2.0-mini", `{"model":"seedance-2.0-mini","prompt":"x","resolution":"480p","duration":4}`, 40176, 40176, 70308, 0.140616},
 	} {
 		ratios := estimateBody(t, tc.model, tc.body)
 		entry, ok := ratio_setting.CatalogEntryFor(tc.model)
