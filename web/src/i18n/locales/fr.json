@@ -1,5 +1,6 @@
 {
   "translation": {
+    "Malaysia": "Malaisie",
     "Auto refresh: off": "Actualisation auto : désactivée",
     "Auto refresh: every {{count}}s": "Actualisation auto : toutes les {{count}} s",
     "Auto refresh: every {{count}} min": "Actualisation auto : toutes les {{count}} min",

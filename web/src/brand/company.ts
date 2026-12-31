@@ -13,7 +13,8 @@ Fork changes are catalogued in BRANDING.md (AGPLv3 s.7(c) change marking).
  * entity (operator decision 2026-10-03, replacing the Malaysia entity) is
  * FelixSphere LLC, United States. "FelixSphere LLC" appears only in the
  * legal-entity line -- on legal pages and in email footers -- never as a
- * tagline, logo or link, and never in a page footer.
+ * tagline, logo or link, and never in a page footer. The Malaysian company
+ * below is shown in public web footers next to it, not instead of it.
  */
 export const UNIFYAI_COMPANY_NAME = 'UnifyAI'
 export const UNIFYAI_LEGAL_ENTITY_LINE =
@@ -28,4 +29,17 @@ export const UNIFYAI_COMPANY_ADDRESS = UNIFYAI_LEGAL_ENTITY_LINE
  */
 export function companyLine(now: Date = new Date()): string {
   return `© ${now.getFullYear()} ${UNIFYAI_COMPANY_NAME}`
+}
+
+/**
+ * UNIFYAPI-BRAND: UI-STANDARD.md "Malaysian company in the web footer"
+ * (operator decision 2026-12-31). Company information only: FelixSphere LLC
+ * stays the contracting party, data controller and payment recipient. The
+ * name, number and address are never translated; the country name is.
+ */
+export const MALAYSIAN_COMPANY_ADDRESS =
+  'Lot 02-AD, Level 5, Menara Pandan B, Persiaran MPAJ, Jalan Pandan Utama, Pandan Indah, 55100 Kuala Lumpur'
+
+export function malaysianCompanyLine(country: string): string {
+  return `UNIFY AI SDN. BHD. (202601032128) · ${country}`
 }
