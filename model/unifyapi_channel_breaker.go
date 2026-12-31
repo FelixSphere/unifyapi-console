@@ -91,6 +91,9 @@ const (
 type ChannelSelection struct {
 	// Avoid: channels this request must not be sent to again.
 	Avoid map[int]struct{}
+	// BestOfUnused: choose from the highest priority left once Avoid is taken
+	// out, whatever the retry index.
+	BestOfUnused bool
 	// BreakerSkipped: channels left out because their breaker was open.
 	BreakerSkipped []int
 	// BreakerForced: every candidate's breaker was open, so they were all

@@ -163,10 +163,17 @@ func ResponsesHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *
 		return nil
 	}
 
-	if strings.HasPrefix(info.OriginModelName, "gpt-4o-audio") {
-		service.PostAudioConsumeQuota(c, info, usageDto, "")
-	} else {
-		service.PostTextConsumeQuota(c, info, usageDto, nil)
+	// UNIFYAPI-FORK: see relay/helper/unifyapi_empty_answer.go.
+	settle := func() {
+		if strings.HasPrefix(info.OriginModelName, "gpt-4o-audio") {
+			service.PostAudioConsumeQuota(c, info, usageDto, "")
+		} else {
+			service.PostTextConsumeQuota(c, info, usageDto, nil)
+		}
 	}
+	if emptyErr := helper.RejectEmptyAnswer(c, info, usageDto, settle); emptyErr != nil {
+		return emptyErr
+	}
+	settle()
 	return nil
 }

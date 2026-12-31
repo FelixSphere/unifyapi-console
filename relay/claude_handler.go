@@ -157,7 +157,12 @@ func ClaudeHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 			return newApiErr
 		}
 
-		service.PostTextConsumeQuota(c, info, usage, nil)
+		// UNIFYAPI-FORK: see relay/helper/unifyapi_empty_answer.go.
+		settle := func() { service.PostTextConsumeQuota(c, info, usage, nil) }
+		if emptyErr := helper.RejectEmptyAnswer(c, info, usage, settle); emptyErr != nil {
+			return emptyErr
+		}
+		settle()
 		return nil
 	}
 
@@ -230,7 +235,12 @@ func ClaudeHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 		return newAPIError
 	}
 
-	service.PostTextConsumeQuota(c, info, usage.(*dto.Usage), nil)
+	// UNIFYAPI-FORK: see relay/helper/unifyapi_empty_answer.go.
+	settle := func() { service.PostTextConsumeQuota(c, info, usage.(*dto.Usage), nil) }
+	if emptyErr := helper.RejectEmptyAnswer(c, info, usage.(*dto.Usage), settle); emptyErr != nil {
+		return emptyErr
+	}
+	settle()
 	return nil
 }
 

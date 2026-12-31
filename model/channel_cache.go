@@ -192,6 +192,12 @@ func GetRandomSatisfiedChannelSelecting(group string, model string, retry int, r
 	if channels, selectionErr = applyChannelSelection(channels, selection); selectionErr != nil {
 		return nil, selectionErr
 	}
+	// UNIFYAPI-FORK: the retry index counts down the priorities of the whole
+	// list. With the channels already tried taken out, that would pass over
+	// the best one left.
+	if selection != nil && selection.BestOfUnused {
+		retry = 0
+	}
 
 	if len(channels) == 1 {
 		if channel, ok := channelsIDM[channels[0]]; ok {

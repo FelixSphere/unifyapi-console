@@ -25,7 +25,7 @@ import (
 // breaker and surge protection.
 //
 // Every default is today's behaviour: no wait between attempts, 504 and 524
-// never retried, no group override, upstream credential errors passed on as
+// never retried, an empty answer delivered as it came, no group override, upstream credential errors passed on as
 // they are, no breaker, no surge detection. The whole set is one immutable
 // value behind an atomic pointer, because the relay reads it on every request
 // while the option sync writes it from another goroutine.
@@ -34,6 +34,7 @@ const (
 	OptionRetryBackoffBaseMs                = "RetryBackoffBaseMs"
 	OptionRetryBackoffMaxMs                 = "RetryBackoffMaxMs"
 	OptionRetryGatewayTimeoutOnOtherChannel = "RetryGatewayTimeoutOnOtherChannel"
+	OptionRetryEmptyAnswerOnOtherChannel    = "RetryEmptyAnswerOnOtherChannel"
 	OptionGroupRetryPolicy                  = "GroupRetryPolicy"
 	OptionMaskUpstreamCredentialErrors      = "MaskUpstreamCredentialErrors"
 	OptionChannelBreakerEnabled             = "ChannelBreakerEnabled"
@@ -69,6 +70,9 @@ type GroupRetryPolicy struct {
 	// RetryGatewayTimeoutOnOtherChannel is the group's own value of the
 	// global option of the same name.
 	RetryGatewayTimeoutOnOtherChannel *bool `json:"retry_gateway_timeout_on_other_channel,omitempty"`
+	// RetryEmptyAnswer is the group's own value of the global option
+	// RetryEmptyAnswerOnOtherChannel.
+	RetryEmptyAnswer *bool `json:"retry_empty_answer,omitempty"`
 
 	statusRanges []StatusCodeRange
 }
@@ -83,6 +87,10 @@ type RetryPolicy struct {
 	// RetryGatewayTimeoutOnOtherChannel lets 504 and 524 follow StatusRanges.
 	// Such a retry is only ever sent to a channel this request has not used.
 	RetryGatewayTimeoutOnOtherChannel bool
+	// RetryEmptyAnswer makes an answer with nothing in it a failed attempt.
+	// Such a retry is only ever sent to a channel this request has not used.
+	// See relay/helper/unifyapi_empty_answer.go.
+	RetryEmptyAnswer bool
 }
 
 // ChannelBreakerConfig is the circuit breaker's thresholds.
@@ -167,6 +175,7 @@ type resilienceConfig struct {
 	retryBackoffBaseMs                int
 	retryBackoffMaxMs                 int
 	retryGatewayTimeoutOnOtherChannel bool
+	retryEmptyAnswerOnOtherChannel    bool
 	groupRetry                        map[string]GroupRetryPolicy
 	groupRetryRaw                     string
 	maskUpstreamCredentialErrors      bool
@@ -219,6 +228,7 @@ func ResilienceOptionDefaults() map[string]string {
 		OptionRetryBackoffBaseMs:                strconv.Itoa(cfg.retryBackoffBaseMs),
 		OptionRetryBackoffMaxMs:                 strconv.Itoa(cfg.retryBackoffMaxMs),
 		OptionRetryGatewayTimeoutOnOtherChannel: strconv.FormatBool(cfg.retryGatewayTimeoutOnOtherChannel),
+		OptionRetryEmptyAnswerOnOtherChannel:    strconv.FormatBool(cfg.retryEmptyAnswerOnOtherChannel),
 		OptionGroupRetryPolicy:                  cfg.groupRetryRaw,
 		OptionMaskUpstreamCredentialErrors:      strconv.FormatBool(cfg.maskUpstreamCredentialErrors),
 		OptionChannelBreakerEnabled:             strconv.FormatBool(cfg.breaker.Enabled),
@@ -237,7 +247,7 @@ func ResilienceOptionDefaults() map[string]string {
 func IsResilienceOption(key string) bool {
 	switch key {
 	case OptionRetryBackoffBaseMs, OptionRetryBackoffMaxMs, OptionRetryGatewayTimeoutOnOtherChannel,
-		OptionGroupRetryPolicy, OptionMaskUpstreamCredentialErrors, OptionChannelBreakerEnabled,
+		OptionRetryEmptyAnswerOnOtherChannel, OptionGroupRetryPolicy, OptionMaskUpstreamCredentialErrors, OptionChannelBreakerEnabled,
 		OptionChannelBreakerConsecutiveFailures, OptionChannelBreakerFailureRatePercent,
 		OptionChannelBreakerMinRequests, OptionChannelBreakerWindowSeconds, OptionChannelBreakerCooldownSeconds,
 		OptionChannelBreakerMaxCooldownSeconds, OptionChannelBreakerHalfOpenProbes, OptionSurgeProtection:
@@ -294,6 +304,8 @@ func resilienceWith(current *resilienceConfig, key string, value string) (*resil
 		return &next, parseBoundedInt(value, 0, MaxRetryBackoffMs, &next.retryBackoffMaxMs)
 	case OptionRetryGatewayTimeoutOnOtherChannel:
 		return &next, parseBool(value, &next.retryGatewayTimeoutOnOtherChannel)
+	case OptionRetryEmptyAnswerOnOtherChannel:
+		return &next, parseBool(value, &next.retryEmptyAnswerOnOtherChannel)
 	case OptionMaskUpstreamCredentialErrors:
 		return &next, parseBool(value, &next.maskUpstreamCredentialErrors)
 	case OptionChannelBreakerEnabled:
@@ -369,7 +381,7 @@ func parseGroupRetryPolicies(value string, current *resilienceConfig) (map[strin
 		return nil, fmt.Errorf("not a JSON object of group to policy: %w", err)
 	}
 	if err := rejectUnknownGroupFields(value, "retry_times", "retry_status_codes", "backoff_base_ms", "backoff_max_ms",
-		"retry_gateway_timeout_on_other_channel"); err != nil {
+		"retry_gateway_timeout_on_other_channel", "retry_empty_answer"); err != nil {
 		return nil, err
 	}
 	for group, policy := range policies {
@@ -538,6 +550,7 @@ func ResolveRetryPolicy(groups ...string) RetryPolicy {
 		BackoffBaseMs:                     cfg.retryBackoffBaseMs,
 		BackoffMaxMs:                      cfg.retryBackoffMaxMs,
 		RetryGatewayTimeoutOnOtherChannel: cfg.retryGatewayTimeoutOnOtherChannel,
+		RetryEmptyAnswer:                  cfg.retryEmptyAnswerOnOtherChannel,
 	}
 	for _, group := range groups {
 		override, ok := cfg.groupRetry[group]
@@ -558,6 +571,9 @@ func ResolveRetryPolicy(groups ...string) RetryPolicy {
 		}
 		if override.RetryGatewayTimeoutOnOtherChannel != nil {
 			policy.RetryGatewayTimeoutOnOtherChannel = *override.RetryGatewayTimeoutOnOtherChannel
+		}
+		if override.RetryEmptyAnswer != nil {
+			policy.RetryEmptyAnswer = *override.RetryEmptyAnswer
 		}
 		// The save-time check judged the entry against the global options
 		// of that moment; if those have grown since, the group's waits are
