@@ -662,7 +662,8 @@ export type ReconcileLine = {
 
 export type ReconcileReport = {
   group_by: ReconcileGroupBy
-  lines: ReconcileLine[]
+  /** Null from servers that encode a period with no usage as null. */
+  lines: ReconcileLine[] | null
   total: ReconcileLine
   loss_makers?: ReconcileLine[]
 }

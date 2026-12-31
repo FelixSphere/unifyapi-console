@@ -154,7 +154,10 @@ func Reconcile(rows []model.UsageRow, groupBy GroupBy) ReconcileReport {
 		}
 	}
 
-	report := ReconcileReport{GroupBy: groupBy}
+	// Lines starts empty rather than nil: a nil slice encodes as JSON null, and
+	// the profit screen crashed on a period with no usage, such as a day that
+	// has begun for the reader but not yet for the server.
+	report := ReconcileReport{GroupBy: groupBy, Lines: []ReconcileLine{}}
 	for _, key := range order {
 		entry := buckets[key]
 		line := entry.line
