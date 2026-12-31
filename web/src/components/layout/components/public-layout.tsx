@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { MalaysianCompany } from '@/brand/malaysian-company'
 import { UpstreamAttribution } from '@/brand/upstream-attribution'
 import { MARKETING_SITE_URL } from '@/lib/marketing-site'
 
@@ -65,6 +66,9 @@ export function PublicLayout(props: PublicLayoutProps) {
       <div className='sticky bottom-0'>
         <UpstreamAttribution />
       </div>
+      {/* UNIFYAPI-BRAND: after the sticky bar, so it scrolls instead of
+          covering the page. See BRANDING.md. */}
+      <MalaysianCompany className='px-3 py-3' />
     </div>
   )
 }

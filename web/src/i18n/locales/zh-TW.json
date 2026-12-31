@@ -1,5 +1,6 @@
 {
   "translation": {
+    "Malaysia": "馬來西亞",
     "Auto refresh: off": "自動重新整理：關閉",
     "Auto refresh: every {{count}}s": "自動重新整理：每 {{count}} 秒",
     "Auto refresh: every {{count}} min": "自動重新整理：每 {{count}} 分鐘",

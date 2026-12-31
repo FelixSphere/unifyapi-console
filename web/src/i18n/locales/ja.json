@@ -1,5 +1,6 @@
 {
   "translation": {
+    "Malaysia": "マレーシア",
     "Auto refresh: off": "自動更新：オフ",
     "Auto refresh: every {{count}}s": "自動更新：{{count}} 秒ごと",
     "Auto refresh: every {{count}} min": "自動更新：{{count}} 分ごと",
