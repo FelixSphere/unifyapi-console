@@ -147,22 +147,23 @@ var unifyapiCatalog = []CatalogEntry{
 	// FlatKey has NOT priced -fast or -mini: both carry its 37.5 NOT-PRICED
 	// sentinel, which is not a quote (see supply/README.md). Their cost is taken
 	// as BytePlus list on that proven 1x relationship, using BytePlus's no-video
-	// rate, the higher of its two tiers -- so the cost basis errs high and the
-	// margins below are a floor rather than a midpoint.
+	// rate, the higher of its two tiers.
 	//
-	// List is cost / 0.8 throughout: 20% at list, 11.1% at the 0.9 every customer
-	// group gets today, 5.9% at 0.85. Unlike 2.5 these stay token-billed, because
-	// FlatKey bills us per token at one flat ratio with no resolution or
-	// video-input schedule -- flat cost, flat price, nothing to reconcile. Do not
-	// add them to doubao's videoPriceTable; that multiplier describes the direct
-	// Volcengine channel's cost schedule, which is not the one we pay.
+	// The rows are BytePlus's own list price for 480p/720p without video input
+	// (operator decision, 2026-12-30; they used to be list / 0.8). Unlike 2.5
+	// these stay token-billed. A task reserves the tokens of the requested video
+	// and settles on the tokens the upstream reports, on the sora/FlatKey and the
+	// BytePlus adaptor alike (relay/channel/task/doubao/seedance_billing.go).
+	// 2.0 and 2.0-pro multiply the row by the list rate of the requested
+	// resolution: $7.70 at 1080p, $4.00 at 4k. Those rates are in
+	// seedance20RateRatio there; change them together with these rows.
 	//
 	// We publish "seedance2.0-pro" without the hyphen that FlatKey's
 	// "seedance-2.0-pro" carries. The catalog has to key on the name we publish.
-	{Model: "seedance-2.0", Vendor: "", InputUSD: 8.75, OutputUSD: 8.75, Unverified: true, QuoteSource: "https://console.flatkey.ai/api/pricing", QuoteDate: "2026-10-17"},
-	{Model: "seedance2.0-pro", Vendor: "", InputUSD: 8.75, OutputUSD: 8.75, Unverified: true, QuoteSource: "https://console.flatkey.ai/api/pricing", QuoteDate: "2026-10-17"},
-	{Model: "seedance-2.0-fast", Vendor: "", InputUSD: 7.00, OutputUSD: 7.00, Unverified: true, QuoteSource: "https://docs.byteplus.com/en/docs/ModelArk/model-pricing", QuoteDate: "2026-10-17"},
-	{Model: "seedance-2.0-mini", Vendor: "", InputUSD: 4.375, OutputUSD: 4.375, Unverified: true, QuoteSource: "https://docs.byteplus.com/en/docs/ModelArk/model-pricing", QuoteDate: "2026-10-17"},
+	{Model: "seedance-2.0", Vendor: "", InputUSD: 7.00, OutputUSD: 7.00, Unverified: true, QuoteSource: "https://docs.byteplus.com/en/docs/ModelArk/model-pricing", QuoteDate: "2026-12-28"},
+	{Model: "seedance2.0-pro", Vendor: "", InputUSD: 7.00, OutputUSD: 7.00, Unverified: true, QuoteSource: "https://docs.byteplus.com/en/docs/ModelArk/model-pricing", QuoteDate: "2026-12-28"},
+	{Model: "seedance-2.0-fast", Vendor: "", InputUSD: 5.60, OutputUSD: 5.60, Unverified: true, QuoteSource: "https://docs.byteplus.com/en/docs/ModelArk/model-pricing", QuoteDate: "2026-12-28"},
+	{Model: "seedance-2.0-mini", Vendor: "", InputUSD: 3.50, OutputUSD: 3.50, Unverified: true, QuoteSource: "https://docs.byteplus.com/en/docs/ModelArk/model-pricing", QuoteDate: "2026-12-28"},
 
 	// seedance 2.5 is billed PER SECOND of generated video, and the second's
 	// price depends on the output resolution. The October quote ($0.084/s off

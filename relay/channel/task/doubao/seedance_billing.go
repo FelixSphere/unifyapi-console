@@ -27,7 +27,8 @@ import (
 // The catalogue sells 2.5 and 2.6 by the second, and that second is the 720p
 // 16:9 one without video input. So a finished task is charged its real tokens
 // converted to such seconds, and the reservation is the same formula applied to
-// the request. The 2.0 family keeps the flat catalogue price per token.
+// the request. The 2.0 family is sold by the token, at the catalogue price times
+// the list rate of the requested resolution over the 480p/720p one.
 const (
 	tokensPer720pSecond = 1280 * 720 * 24 / 1024
 
@@ -42,6 +43,10 @@ const (
 	seedance20MaxSeconds = 15
 
 	family20 = "seedance-2.0"
+
+	// rateRatio20 is the reservation ratio that carries the requested
+	// resolution's token rate to the settlement of a 2.0 task.
+	rateRatio20 = "resolution_rate"
 )
 
 // seedanceFamily returns the videoPriceTable key of a per-second Seedance
@@ -169,24 +174,20 @@ func seedanceRatios(family, resolution string, hasVideo bool) (resolutionRatio, 
 	return resolutionRatio, videoRatio
 }
 
-func seedanceReservation(family string, payload *requestPayload) map[string]float64 {
+func seedanceReservation(family, name string, payload *requestPayload) map[string]float64 {
 	hasVideo := lo.ContainsBy(payload.Content, func(item ContentItem) bool { return item.Type == "video_url" })
-	maxSeconds := float64(seedance25MaxSeconds)
-	if family == family20 {
-		maxSeconds = seedance20MaxSeconds
-	}
-	seconds := maxSeconds
+	seconds := 0.0
 	if payload.Duration != nil && *payload.Duration > 0 {
 		seconds = float64(*payload.Duration)
 	}
-	if hasVideo {
-		seconds += maxSeconds
-	}
 	if family == family20 {
-		return map[string]float64{
-			"seconds":    seconds,
-			"resolution": seedanceTokensPerSecond(payload.Resolution) / tokensPerDefaultPreCharge,
-		}
+		return Seedance20Reservation(name, seconds, payload.Resolution, hasVideo)
+	}
+	if seconds == 0 {
+		seconds = seedance25MaxSeconds
+	}
+	if hasVideo {
+		seconds += seedance25MaxSeconds
 	}
 
 	resolutionRatio, videoRatio := seedanceRatios(family, payload.Resolution, hasVideo)
@@ -198,6 +199,86 @@ func seedanceReservation(family string, payload *requestPayload) map[string]floa
 		out["video_input"] = videoRatio
 	}
 	return out
+}
+
+// IsSeedance20 reports whether name is one of the token-priced 2.0 names, on
+// whichever channel serves it.
+func IsSeedance20(name string) bool {
+	return seedanceFamily(name) == family20
+}
+
+// seedance20RateRatio is BytePlus's list rate for the resolution over the
+// 480p/720p rate the catalogue carries, without video input. Only 2.0 and
+// 2.0-pro have rates of their own, 1080p being the dearest. They are not in
+// videoPriceTable, where no variant of a token-priced model may exceed its base.
+func seedance20RateRatio(name, resolution string) float64 {
+	if name != "seedance-2.0" && name != "seedance2.0-pro" {
+		return 1
+	}
+	switch normalizeResolution(resolution) {
+	case "480p", "720p":
+		return 1
+	case "4k":
+		return 4.0 / 7.0
+	default:
+		return 7.7 / 7.0
+	}
+}
+
+// Seedance20Reservation turns the pre-charge of a token-priced task into the
+// tokens of the requested video. A length of 0 is one the request does not
+// tell. The rate of a resolution without its own is not a ratio, so that task
+// settles at the catalogue price; an unknown resolution reserves the largest
+// frame at the dearest rate and settles the same way.
+func Seedance20Reservation(name string, seconds float64, resolution string, hasVideo bool) map[string]float64 {
+	if !(seconds > 0) {
+		seconds = seedance20MaxSeconds
+	}
+	if hasVideo {
+		seconds += seedance20MaxSeconds
+	}
+	out := map[string]float64{
+		"seconds":    seconds,
+		"resolution": seedanceTokensPerSecond(resolution) / tokensPerDefaultPreCharge,
+	}
+	rate := seedance20RateRatio(name, resolution)
+	switch normalizeResolution(resolution) {
+	case "480p", "720p", "1080p", "4k":
+		if rate != 1 {
+			out[rateRatio20] = rate
+		}
+	default:
+		out["resolution"] *= rate
+	}
+	return out
+}
+
+// Seedance20Quota is the final charge of a finished 2.0 task at the
+// request-time price and the rate of the requested resolution, or 0 when the
+// reservation has to stand. The service would settle these tokens too, but times
+// all of the reservation's ratios; the others describe a length and a frame the
+// tokens already contain.
+func Seedance20Quota(bc *model.TaskBillingContext, tokens float64) int {
+	if bc == nil || bc.PerCallBilling {
+		return 0
+	}
+	rate := bc.OtherRatios[rateRatio20]
+	if rate <= 0 {
+		rate = 1
+	}
+	return settledQuota(tokens * bc.ModelRatio * rate * bc.GroupRatio)
+}
+
+func settledQuota(charge float64) int {
+	if charge <= 0 {
+		return 0
+	}
+	quota, err := common.QuotaRoundStrict(charge)
+	if err != nil {
+		common.SysError(err.Error())
+		return 0
+	}
+	return quota
 }
 
 // AdjustBillingOnComplete settles a finished Seedance 2.x task on the tokens
@@ -218,24 +299,13 @@ func (a *TaskAdaptor) AdjustBillingOnComplete(task *model.Task, result *relaycom
 	}
 
 	family := seedanceFamily(lo.CoalesceOrEmpty(bc.OriginModelName, resTask.Model))
-	var charge float64
 	switch {
-	case family == family20 && !bc.PerCallBilling:
-		// The service would settle these tokens too, but times the reservation's
-		// ratios, which describe a length the tokens already contain.
-		charge = tokens * bc.ModelRatio * bc.GroupRatio
+	case family == family20:
+		return Seedance20Quota(bc, tokens)
 	case isPerSecondSeedance(family) && bc.PriceUnit == "second":
-		charge = bc.ModelPrice * seedanceBilledSeconds(family, &resTask, tokens, bc.OtherRatios) * bc.GroupRatio * common.QuotaPerUnit
+		return settledQuota(bc.ModelPrice * seedanceBilledSeconds(family, &resTask, tokens, bc.OtherRatios) * bc.GroupRatio * common.QuotaPerUnit)
 	}
-	if charge <= 0 {
-		return 0
-	}
-	quota, err := common.QuotaRoundStrict(charge)
-	if err != nil {
-		common.SysError(err.Error())
-		return 0
-	}
-	return quota
+	return 0
 }
 
 // seedanceBilledSeconds converts a finished task to catalogue seconds, or 0

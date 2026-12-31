@@ -128,8 +128,13 @@ video input:
 | `seedance-2.5` | 0.1028 | 0.2311 | 0.5686 | 0.9137 |
 | `seedance-2.5-flash` | 0.0673 | 0.1512 | - | - |
 
-The `seedance-2.0` names keep their flat catalogue price per token at every
-resolution. `seedance-2.6-flash` is priced at list, not at the limited-time
+The `seedance-2.0` names are priced per token at BytePlus's list rate without
+video input. `seedance-2.0` and `seedance2.0-pro` cost USD 7.00 per million
+tokens at 480p and 720p, 7.70 at 1080p and 4.00 at 4k, by the resolution that was
+requested. `-fast` costs 5.60 and `-mini` 3.50 at every resolution.
+They reserve and settle the same way on a FlatKey (Sora) channel: the tokens of
+the requested video, then `usage.completion_tokens`. A FlatKey task that reports
+no usage keeps its reservation. `seedance-2.6-flash` is priced at list, not at the limited-time
 discount BytePlus runs until January 2027.
 
 **Reservation.** The same formula on the request as it is sent: `resolution` (or

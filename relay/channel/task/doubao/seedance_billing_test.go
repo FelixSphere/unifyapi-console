@@ -217,27 +217,25 @@ func TestSeedanceSettlesWhatTheUpstreamMadeNotWhatWasAsked(t *testing.T) {
 	assert.Zero(t, (&TaskAdaptor{}).AdjustBillingOnComplete(task, succeeded))
 }
 
-// The 2.0 family keeps its flat catalogue price per token. The reservation
-// ratios size the pre-charge and must not multiply the settled tokens.
+// The 2.0 family is charged its tokens at the list rate of the requested
+// resolution. The ratios that size the pre-charge must not multiply them.
 func TestSeedance20ReservesTheRequestedVideoAndSettlesFlatTokens(t *testing.T) {
 	pinQuotaPerUnit(t)
 	for _, tc := range []struct {
-		model, body    string
-		reservedTokens float64
-		tokens         int
-		wantQuota      int // tokens x catalogue USD/M x 0.5
-		listUSD        float64
+		model, body string
+		reservedUSD float64
+		tokens      int
+		wantQuota   int // tokens x list USD/M x 0.5
+		listUSD     float64
 	}{
-		{"seedance-2.0", `{"model":"seedance-2.0","prompt":"x","duration":5}`, 108000, 108000, 472500, 0.756},
-		{"seedance-2.0", `{"model":"seedance-2.0","prompt":"x","resolution":"1080p","duration":5}`, 243000, 243000, 1063125, 1.8711},
-		{"seedance-2.0", `{"model":"seedance-2.0","prompt":"x","resolution":"4k","duration":15}`, 2916000, 2916000, 12757500, 11.664},
-		{"seedance-2.0-fast", `{"model":"seedance-2.0-fast","prompt":"x"}`, 324000, 108000, 378000, 0.6048},
-		{"seedance-2.0-mini", `{"model":"seedance-2.0-mini","prompt":"x","resolution":"480p","duration":4}`, 40176, 40176, 87885, 0.140616},
+		{"seedance-2.0", `{"model":"seedance-2.0","prompt":"x","duration":5}`, 0.756, 108000, 378000, 0.756},
+		{"seedance-2.0", `{"model":"seedance-2.0","prompt":"x","resolution":"1080p","duration":5}`, 1.8711, 243000, 935550, 1.8711},
+		{"seedance-2.0", `{"model":"seedance-2.0","prompt":"x","resolution":"4k","duration":15}`, 11.664, 2916000, 5832000, 11.664},
+		{"seedance-2.0-fast", `{"model":"seedance-2.0-fast","prompt":"x"}`, 1.8144, 108000, 302400, 0.6048},
+		{"seedance-2.0-mini", `{"model":"seedance-2.0-mini","prompt":"x","resolution":"480p","duration":4}`, 0.140616, 40176, 70308, 0.140616},
 	} {
 		ratios := estimateBody(t, tc.model, tc.body)
-		entry, ok := ratio_setting.CatalogEntryFor(tc.model)
-		require.True(t, ok)
-		assert.InDelta(t, tc.reservedTokens*entry.InputUSD/1e6, reservedUSD(t, tc.model, ratios), 1e-9, tc.body)
+		assert.InDelta(t, tc.reservedUSD, reservedUSD(t, tc.model, ratios), 1e-9, tc.body)
 
 		task := finishedTask(t, tc.model, ratios, 1, fmt.Sprintf(`{"status":"succeeded","usage":{"completion_tokens":%d}}`, tc.tokens))
 		got := (&TaskAdaptor{}).AdjustBillingOnComplete(task, succeeded)

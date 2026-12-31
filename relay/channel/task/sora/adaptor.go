@@ -15,6 +15,7 @@ import (
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relay/channel"
+	"github.com/QuantumNous/new-api/relay/channel/task/doubao"
 	taskcommon "github.com/QuantumNous/new-api/relay/channel/task/taskcommon"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/service"
@@ -104,6 +105,11 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 	req, err := relaycommon.GetTaskRequest(c)
 	if err != nil {
 		return nil
+	}
+	// UNIFYAPI-FORK: the 2.0 family is priced per token, not per second. See
+	// unifyapi_seedance20_billing.go.
+	if doubao.IsSeedance20(info.OriginModelName) && !info.PriceData.UsePrice {
+		return seedance20Reservation(c, info.OriginModelName, req)
 	}
 	if isFlatkeySeedance(a.baseURL, info.UpstreamModelName) {
 		if ratios := flatkeySeedanceBillingRatios(c, req); ratios != nil {

@@ -124,7 +124,7 @@ func TestBytePlusModelArkSeedanceEndToEnd(t *testing.T) {
 			body:     `{"model":"seedance-2.0","prompt":"a red ball","duration":15,"size":"4k"}`,
 			sent:     `{"model":"dreamina-seedance-2-0-260128","content":[{"type":"text","text":"a red ball"}],"resolution":"4k","duration":15}`,
 			finished: `{"id":"cgt-1","model":"dreamina-seedance-2-0-260128","status":"succeeded","content":{"video_url":"https://example.com/v.mp4"},"resolution":"4k","duration":15,"usage":{"completion_tokens":2916000,"total_tokens":2916000}}`,
-			reserved: 12757500, charged: 12757500, // 2916000 x the $8.75/M catalogue price
+			reserved: 5832000, charged: 5832000, // 2916000 x $4.00/M, the 4k list rate
 		},
 		{
 			name: "a failed video is refunded", model: "seedance-2.6",
