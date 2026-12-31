@@ -90,6 +90,7 @@ export function ProfitSection() {
   })
 
   const report = data?.data
+  const lines = report?.lines ?? []
   const costRatios = data?.cost_basis?.channel_cost_ratios ?? {}
   const hasCostBasis = Object.keys(costRatios).length > 0
 
@@ -205,7 +206,7 @@ export function ProfitSection() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {(report?.lines ?? []).map((line) => (
+                {lines.map((line) => (
                   <ProfitRow
                     key={line.key}
                     line={line}
@@ -216,7 +217,7 @@ export function ProfitSection() {
                     }
                   />
                 ))}
-                {report && report.lines.length === 0 ? (
+                {report && lines.length === 0 ? (
                   <TableRow>
                     <TableCell
                       colSpan={8}
