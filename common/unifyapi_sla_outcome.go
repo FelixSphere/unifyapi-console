@@ -239,6 +239,36 @@ func (o *SLAOutcome) EndedOnOwnStep() {
 	o.upstreamKind = SLAUpstreamNotSent
 }
 
+// SLAAttemptState is how one attempt stood, kept so the request can end on
+// that attempt after later ones came to nothing.
+type SLAAttemptState struct {
+	upstreamStatus int
+	upstreamKind   string
+	upstreamModel  string
+}
+
+// CurrentAttempt returns how the current attempt stands.
+func (o *SLAOutcome) CurrentAttempt() SLAAttemptState {
+	if o == nil {
+		return SLAAttemptState{}
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return SLAAttemptState{upstreamStatus: o.upstreamStatus, upstreamKind: o.upstreamKind, upstreamModel: o.upstreamModel}
+}
+
+// EndOnAttempt makes an earlier attempt the one the final row describes: the
+// client is sent what that attempt came to. last_upstream_* and the list of
+// channels still say what was sent after it.
+func (o *SLAOutcome) EndOnAttempt(state SLAAttemptState) {
+	if o == nil {
+		return
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.upstreamStatus, o.upstreamKind, o.upstreamModel = state.upstreamStatus, state.upstreamKind, state.upstreamModel
+}
+
 // AttemptFailed is called when an attempt ended in an error. An attempt whose
 // upstream answered below 400 failed on what came back, not on the status.
 func (o *SLAOutcome) AttemptFailed(upstreamModel string) {

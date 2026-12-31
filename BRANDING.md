@@ -663,9 +663,17 @@ between half of and the whole of `min(base * 2^(n-1), max)`; it stops when the
 caller goes. `RetryGatewayTimeoutOnOtherChannel` (false): lets 504 and 524
 follow `AutomaticRetryStatusCodes`, which upstream ignores for them because
 the origin may still be working on (and billing) the request; such a retry is
-only ever sent to a channel the request has not used. `GroupRetryPolicy`
+only ever sent to a channel the request has not used.
+`RetryEmptyAnswerOnOtherChannel` (false): an answer with no content and no
+output tokens is a failed attempt, sent on to an unused channel before the
+caller has seen anything of it (`relay/helper/unifyapi_empty_answer.go`,
+`relay/helper/unifyapi_empty_answer_detect.go`,
+`relay/common/unifyapi_attempt_state.go`; hooks in `controller/relay.go`, the
+text, Claude, Gemini and Responses handlers under `relay/`,
+`relay/channel/gemini/relay-gemini.go` and `model/channel_cache.go`).
+`GroupRetryPolicy`
 (`{}`): group -> `{retry_times, retry_status_codes, backoff_base_ms,
-backoff_max_ms, retry_gateway_timeout_on_other_channel}`, looked up by the
+backoff_max_ms, retry_gateway_timeout_on_other_channel, retry_empty_answer}`, looked up by the
 request's using group, then the user's group. `MaskUpstreamCredentialErrors`
 (false): when the request ends on a supplier's 401/402/429 the caller is
 sent 503 `upstream_unavailable`; the log row keeps the supplier's status in

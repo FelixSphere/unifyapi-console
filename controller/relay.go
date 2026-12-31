@@ -252,19 +252,32 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 	var gatewayTimeout *types.NewAPIError
 	attempted := map[int]struct{}{}
 
+	// UNIFYAPI-FORK: retry_empty_answer. Nil, and every call on it a no-op,
+	// unless the policy turned it on. See relay/helper/unifyapi_empty_answer.go.
+	var emptyAnswers *helper.EmptyAnswerGuard
+	if retryPolicy.RetryEmptyAnswer {
+		emptyAnswers = helper.NewEmptyAnswerGuard(c, relayInfo)
+	}
+	defer emptyAnswers.Close(c)
+	unusedChannelsOnly := false
+
 	for ; retryParam.GetRetry() <= retryPolicy.RetryTimes; retryParam.IncreaseRetry() {
 		relayInfo.RetryIndex = retryParam.GetRetry()
 		slaErrorFromAttempt = false
 		channel, channelErr := getChannel(c, relayInfo, retryParam)
 		// UNIFYAPI-FORK: a 504 or 524 is retried on another channel or not at
-		// all. With none to go to, the caller gets the timeout it had.
-		if gatewayTimeout != nil {
+		// all. With none to go to, the caller gets the timeout it had. An empty
+		// answer goes by the same rule; what the caller gets then is settled
+		// below the loop.
+		if unusedChannelsOnly {
 			used := false
 			if channel != nil {
 				_, used = attempted[channel.Id]
 			}
 			if channelErr != nil || used {
-				newAPIError = gatewayTimeout
+				if gatewayTimeout != nil {
+					newAPIError = gatewayTimeout
+				}
 				slaErrorFromAttempt = true
 				break
 			}
@@ -295,6 +308,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		}
 		c.Request.Body = io.NopCloser(bodyStorage)
 
+		emptyAnswers.BeginAttempt(c, relayInfo)
 		switch relayFormat {
 		case types.RelayFormatOpenAIRealtime:
 			newAPIError = relay.WssHelper(c, relayInfo)
@@ -305,6 +319,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		default:
 			newAPIError = relayHandler(c, relayInfo)
 		}
+		emptyAnswer := emptyAnswers.EndAttempt(c, relayInfo, newAPIError)
 
 		if newAPIError == nil {
 			// UNIFYAPI-FORK: the channel's circuit breaker counts the attempt.
@@ -321,16 +336,19 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		// client received. A channel error asks for a retry even on the last
 		// pass of the loop, where none can follow.
 		slaErrorFromAttempt = true
-		retry := shouldRetry(c, newAPIError, retryPolicy.RetryTimes-retryParam.GetRetry()) && retryParam.GetRetry() < retryPolicy.RetryTimes
+		retry := (emptyAnswer && mayRetryEmptyAnswer(c)) || shouldRetry(c, newAPIError, retryPolicy.RetryTimes-retryParam.GetRetry())
+		retry = retry && retryParam.GetRetry() < retryPolicy.RetryTimes
 		// And the channel's circuit breaker counts the attempt, once its
 		// outcome is recorded.
-		recordAttemptFailure(c, relayInfo, channel.Id, newAPIError, !retry)
+		recordAttemptFailure(c, relayInfo, channel.Id, newAPIError, !retry && !emptyAnswers.FinalRowElsewhere())
+		emptyAnswers.KeepBlockVerdict(c)
 
 		processChannelError(c, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(c, constant.ContextKeyChannelKey), channel.GetAutoBan()), newAPIError)
 
 		if !retry {
 			break
 		}
+		emptyAnswers.ForgetAttempt(c, relayInfo)
 		// UNIFYAPI-FORK: see the top of the loop, and the backoff.
 		// Once one channel has timed out the request only moves on to
 		// channels it has not used, and what it falls back to is the latest
@@ -338,6 +356,13 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		if gatewayTimeout != nil ||
 			(retryPolicy.RetryGatewayTimeoutOnOtherChannel && operation_setting.IsGatewayTimeoutStatus(newAPIError.StatusCode)) {
 			gatewayTimeout = newAPIError
+			unusedChannelsOnly = true
+		}
+		if emptyAnswer {
+			unusedChannelsOnly = true
+			service.ChannelSelectionOf(c).BestOfUnused = true
+		}
+		if unusedChannelsOnly {
 			service.AvoidChannelsOnRetry(c, lo.Keys(attempted)...)
 		}
 		if !waitBeforeRetry(c, retryPolicy, retryParam.GetRetry()+1) {
@@ -346,6 +371,13 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			slaOutcome.CallerLeftBeforeNextAttempt()
 			break
 		}
+	}
+
+	// UNIFYAPI-FORK: no channel answered better than the empty answer an
+	// earlier attempt got, so that is what the caller is sent.
+	if settled, fellBack := emptyAnswers.Settle(c, relayInfo, newAPIError); fellBack {
+		newAPIError = settled
+		slaErrorFromAttempt = true
 	}
 
 	useChannel := c.GetStringSlice("use_channel")
