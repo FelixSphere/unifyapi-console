@@ -28,7 +28,7 @@ import (
 
 // UNIFYAPI-FORK: how the relay loop retries, beyond what upstream's loop did.
 //
-// Three things, each off unless an option turns it on:
+// Four things, each off unless an option turns it on:
 //
 //   - a wait between attempts (RetryBackoffBaseMs), doubled per retry with
 //     jitter and capped (RetryBackoffMaxMs). The worst case it adds to one
@@ -48,8 +48,12 @@ import (
 //     caller to fix their own key or slow down. Not 403: see
 //     supplierAccountStatuses.
 //
-// GroupRetryPolicy overrides the count, the status list and the backoff for
-// one group.
+//   - an answer with nothing in it treated as a failed attempt and retried,
+//     on another channel only (RetryEmptyAnswerOnOtherChannel). See
+//     relay/helper/unifyapi_empty_answer.go.
+//
+// GroupRetryPolicy overrides the count, the status list, the backoff and
+// both of the other-channel switches for one group.
 
 const retryPolicyContextKey = "unifyapi_retry_policy"
 
@@ -67,6 +71,14 @@ func retryPolicyFor(c *gin.Context) operation_setting.RetryPolicy {
 	)
 	c.Set(retryPolicyContextKey, policy)
 	return policy
+}
+
+// mayRetryEmptyAnswer reports whether an attempt that came back empty may be
+// followed by another. The policy's status list has no say (a prompt block is
+// a 400), the other reasons in shouldRetry not to retry have.
+func mayRetryEmptyAnswer(c *gin.Context) bool {
+	_, pinned := c.Get("specific_channel_id")
+	return !pinned && !clientGone(c) && !service.ShouldSkipRetryAfterChannelAffinityFailure(c)
 }
 
 var retryBackoffSleeper atomic.Pointer[func(ctx context.Context, wait time.Duration) bool]

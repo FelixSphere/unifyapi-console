@@ -343,6 +343,13 @@ func GeminiChatHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.R
 			)
 		}
 
+		// UNIFYAPI-FORK: written here, the error cannot be retried. With
+		// retry_empty_answer on it is returned, for another channel to try;
+		// the caller resets its status.
+		if helper.RetriesEmptyAnswer(c) {
+			return &usage, newAPIError
+		}
+
 		service.ResetStatusCode(newAPIError, c.GetString("status_code_mapping"))
 
 		switch info.RelayFormat {

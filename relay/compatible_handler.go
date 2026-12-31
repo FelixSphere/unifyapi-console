@@ -85,11 +85,18 @@ func TextHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *types
 		var containAudioTokens = usage.CompletionTokenDetails.AudioTokens > 0 || usage.PromptTokensDetails.AudioTokens > 0
 		var containsAudioRatios = ratio_setting.ContainsAudioRatio(info.OriginModelName) || ratio_setting.ContainsAudioCompletionRatio(info.OriginModelName)
 
-		if containAudioTokens && containsAudioRatios {
-			service.PostAudioConsumeQuota(c, info, usage, "")
-		} else {
-			service.PostTextConsumeQuota(c, info, usage, nil)
+		// UNIFYAPI-FORK: see relay/helper/unifyapi_empty_answer.go.
+		settle := func() {
+			if containAudioTokens && containsAudioRatios {
+				service.PostAudioConsumeQuota(c, info, usage, "")
+			} else {
+				service.PostTextConsumeQuota(c, info, usage, nil)
+			}
 		}
+		if emptyErr := helper.RejectEmptyAnswer(c, info, usage, settle); emptyErr != nil {
+			return emptyErr
+		}
+		settle()
 		return nil
 	}
 
@@ -216,10 +223,17 @@ func TextHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *types
 	var containAudioTokens = usage.(*dto.Usage).CompletionTokenDetails.AudioTokens > 0 || usage.(*dto.Usage).PromptTokensDetails.AudioTokens > 0
 	var containsAudioRatios = ratio_setting.ContainsAudioRatio(info.OriginModelName) || ratio_setting.ContainsAudioCompletionRatio(info.OriginModelName)
 
-	if containAudioTokens && containsAudioRatios {
-		service.PostAudioConsumeQuota(c, info, usage.(*dto.Usage), "")
-	} else {
-		service.PostTextConsumeQuota(c, info, usage.(*dto.Usage), nil)
+	// UNIFYAPI-FORK: see relay/helper/unifyapi_empty_answer.go.
+	settle := func() {
+		if containAudioTokens && containsAudioRatios {
+			service.PostAudioConsumeQuota(c, info, usage.(*dto.Usage), "")
+		} else {
+			service.PostTextConsumeQuota(c, info, usage.(*dto.Usage), nil)
+		}
 	}
+	if emptyErr := helper.RejectEmptyAnswer(c, info, usage.(*dto.Usage), settle); emptyErr != nil {
+		return emptyErr
+	}
+	settle()
 	return nil
 }
