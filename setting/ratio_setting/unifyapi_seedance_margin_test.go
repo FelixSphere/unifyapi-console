@@ -32,25 +32,21 @@ const (
 func TestSeedance20IsNeverSoldBelowSupplierCost(t *testing.T) {
 	cases := []struct {
 		model string
-		// costUSD is USD per 1M tokens that WE are charged.
+		// costUSD is the most a route may charge us, in USD per 1M tokens.
 		costUSD float64
 		// source records where costUSD was read, so the next person can re-check
 		// it instead of trusting this file.
 		source string
 	}{
-		// FlatKey quotes these two directly: model_ratio 3.5 on
-		// GET /api/pricing, and ratio 3.5 == $7.00/M (usdPerMillionPerRatioUnit).
-		{"seedance-2.0", 7.00, "FlatKey /api/pricing model_ratio 3.5, read 2026-10-17"},
-		{"seedance2.0-pro", 7.00, "FlatKey /api/pricing model_ratio 3.5 for seedance-2.0-pro, read 2026-10-17"},
-
-		// FlatKey has NOT priced these two -- it returns its 37.5 NOT-PRICED
-		// sentinel, which is not a quote. Cost is BytePlus list, which FlatKey
-		// is known to resell at 1x (proven by seedance-2.0 above, where its
-		// ratio 3.5 equals BytePlus's $7.00 exactly). The no-video rate is used
-		// because it is the higher of BytePlus's two tiers, so this cost basis
-		// errs high and the margins asserted below are a floor.
-		{"seedance-2.0-fast", 5.60, "BytePlus ModelArk list, 480p/720p no video input, read 2026-10-17"},
-		{"seedance-2.0-mini", 3.50, "BytePlus ModelArk list, 480p/720p no video input, read 2026-10-17"},
+		// The rows are BytePlus's own list price, so the cost held against them
+		// is a ceiling, not a quote: a route may serve this family only if it
+		// charges us at most 0.80 of list (operator, 2026-12-31). One that
+		// charges full list stays off. List is the rate without video input,
+		// the higher of BytePlus's two tiers.
+		{"seedance-2.0", 5.60, "0.80 x BytePlus ModelArk list 7.00, 480p/720p no video input, list read 2026-12-28"},
+		{"seedance2.0-pro", 5.60, "0.80 x BytePlus ModelArk list 7.00, 480p/720p no video input, list read 2026-12-28"},
+		{"seedance-2.0-fast", 4.48, "0.80 x BytePlus ModelArk list 5.60, no video input, list read 2026-12-28"},
+		{"seedance-2.0-mini", 2.80, "0.80 x BytePlus ModelArk list 3.50, no video input, list read 2026-12-28"},
 	}
 
 	for _, tc := range cases {
@@ -73,7 +69,7 @@ func TestSeedance20IsNeverSoldBelowSupplierCost(t *testing.T) {
 				tc.model, entry.InputUSD, tc.costUSD, tc.source)
 
 			atList := (entry.InputUSD - tc.costUSD) / entry.InputUSD
-			assert.GreaterOrEqual(t, atList, 0.20,
+			assert.GreaterOrEqual(t, atList, 0.20-1e-9, // 5.60 against 4.48 is 20% to the last float digit
 				"%s earns %.1f%% at list; the catalog floor is 20%%", tc.model, atList*100)
 
 			discounted := entry.InputUSD * seedanceWorstCaseGroupRatio
