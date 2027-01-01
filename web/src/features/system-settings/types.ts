@@ -267,6 +267,8 @@ export type BillingSettings = {
   'general_setting.custom_currency_exchange_rate': number
   DisplayInCurrencyEnabled: boolean
   DisplayTokenStatEnabled: boolean
+  /** UNIFYAPI-FORK: our own accounts; their usage is cost, never revenue. */
+  InternalUserIds: string
   ModelPrice: string
   ModelRatio: string
   CacheRatio: string
@@ -658,6 +660,15 @@ export type ReconcileLine = {
   margin_pct: number
   unpriced_requests: number
   unpriced_models?: string[]
+  /**
+   * Usage by our own accounts (option InternalUserIds): cost only, and counted
+   * in none of the fields above. Absent from servers that predate the option.
+   */
+  internal_requests?: number
+  internal_cost_usd?: number
+  net_margin_usd?: number
+  internal_unpriced_requests?: number
+  internal_unpriced_models?: string[]
 }
 
 export type ReconcileReport = {
@@ -702,6 +713,9 @@ export type ReconcileSnapshotRow = {
   cost_usd: number
   margin_usd: number
   margin_pct: number
+  /** Our own use; cost_usd + this is what the suppliers charge. */
+  internal_cost_usd?: number
+  net_margin_usd?: number
   critical_alerts: number
   warning_alerts: number
   alerts: ReconcileAlert[] | null

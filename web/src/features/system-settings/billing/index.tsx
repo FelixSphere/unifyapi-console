@@ -39,6 +39,8 @@ const defaultBillingSettings: BillingSettings = {
   'general_setting.custom_currency_exchange_rate': 1,
   DisplayInCurrencyEnabled: true,
   DisplayTokenStatEnabled: true,
+  // UNIFYAPI-FORK: our own accounts, edited on the Profit screen.
+  InternalUserIds: '',
   ModelPrice: '',
   ModelRatio: '',
   CacheRatio: '',

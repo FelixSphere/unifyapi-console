@@ -26,6 +26,8 @@ export type LogProfitView = {
   costRatio: number | null
   sellRatio: number | null
   promotional: boolean
+  /** Our own account's request: a cost, whatever it was charged. */
+  internal: boolean
 }
 
 function finite(value: unknown): number | null {
@@ -43,8 +45,13 @@ export function logProfitView(
   const costQuota = finite(profit.cost_quota)
   const chargedQuota = finite(profit.charged_quota)
   if (costQuota === null || chargedQuota === null) return null
-  const profitQuota = finite(profit.profit_quota) ?? chargedQuota - costQuota
-  const marginPct = chargedQuota > 0 ? profitQuota / chargedQuota : null
+  const internal = profit.internal === true
+  // 0 - cost, not -cost: a request that cost nothing must not read "-0".
+  const profitQuota = internal
+    ? 0 - costQuota
+    : (finite(profit.profit_quota) ?? chargedQuota - costQuota)
+  const marginPct =
+    !internal && chargedQuota > 0 ? profitQuota / chargedQuota : null
 
   let tone: MarginTone = 'ok'
   if (profitQuota < 0) tone = 'loss'
@@ -59,5 +66,6 @@ export function logProfitView(
     costRatio: finite(profit.cost_ratio),
     sellRatio: finite(profit.sell_ratio),
     promotional: profit.promotional === true,
+    internal,
   }
 }

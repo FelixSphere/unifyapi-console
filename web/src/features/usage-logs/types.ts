@@ -428,4 +428,6 @@ export interface LogProfit {
   cost_ratio_source?: 'model' | 'channel' | string
   sell_ratio?: number
   promotional?: boolean
+  /** Our own account: cost only. Set by the server when the log is read. */
+  internal?: boolean
 }

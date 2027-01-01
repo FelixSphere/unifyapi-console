@@ -52,14 +52,19 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { downloadReconciliationCSV, getReconciliation } from '../api'
 import { SettingsSection } from '../components/settings-section'
 import type { ReconcileGroupBy, ReconcileLine } from '../types'
+import { InternalUsersField } from './internal-users-field'
 import {
+  OWN_USE_LABEL,
   PERIOD_PRESETS,
   cacheHitRate,
   deriveMargin,
   formatPct,
   formatTokens,
   formatUSD,
+  hasOwnUse,
+  isOwnUseOnly,
   marginHealth,
+  netMargin,
   resolvePeriod,
 } from './profit-logic'
 
@@ -71,7 +76,7 @@ const DIMENSIONS: { id: ReconcileGroupBy; labelKey: string }[] = [
   { id: 'day', labelKey: 'By day' },
 ]
 
-export function ProfitSection() {
+export function ProfitSection(props: { internalUserIds: string }) {
   const { t } = useTranslation()
   const [presetId, setPresetId] = useState('7d')
   const [groupBy, setGroupBy] = useState<ReconcileGroupBy>('model')
@@ -235,8 +240,13 @@ export function ProfitSection() {
         <p className='text-muted-foreground text-xs'>
           {t(
             'Billed is read from the consume-log ledger and is exactly what customers were charged. Upstream cost is modelled from token counts x the vendor official price x the channel purchasing ratio, because vendors issue no per-request receipt — diff it against their invoice to validate it.'
+          )}{' '}
+          {t(
+            'Our own accounts count as cost only: what they are charged is not revenue, and what the upstream charges for them is shown as our own use.'
           )}
         </p>
+
+        <InternalUsersField value={props.internalUserIds} />
       </div>
     </SettingsSection>
   )
@@ -258,6 +268,16 @@ function marginToneClass(health: ReturnType<typeof marginHealth>): string {
     default:
       return 'text-emerald-600 dark:text-emerald-400'
   }
+}
+
+/** stepToneClass: the net line can be negative under a healthy margin. */
+function stepToneClass(
+  amountUSD: number,
+  health: ReturnType<typeof marginHealth>,
+  marginClass: string
+): string {
+  if (health !== 'unmeasured' && amountUSD < 0) return marginToneClass('loss')
+  return marginClass
 }
 
 function statToneClass(
@@ -308,15 +328,19 @@ function ProfitHeadline({
   const { t } = useTranslation()
   const health = marginHealth(total, hasCostBasis)
   const positive = total.margin_usd >= 0
+  const ownUse = hasOwnUse(total)
+  const net = netMargin(total)
 
   return (
-    <div className='grid gap-3 sm:grid-cols-3'>
+    <div
+      className={`grid gap-3 ${ownUse ? 'sm:grid-cols-2 lg:grid-cols-5' : 'sm:grid-cols-3'}`}
+    >
       <Stat
         label={t('Billed to customers')}
         value={formatUSD(total.revenue_usd)}
       />
       <Stat
-        label={t('Upstream cost')}
+        label={ownUse ? t('Upstream cost (customers)') : t('Upstream cost')}
         value={formatUSD(total.cost_usd)}
         muted
       />
@@ -327,6 +351,21 @@ function ProfitHeadline({
         tone={headlineTone(health, positive)}
         icon={headlineIcon(health, positive)}
       />
+      {ownUse ? (
+        <>
+          <Stat
+            label={t('Our own use (cost)')}
+            value={formatUSD(total.internal_cost_usd ?? 0)}
+            muted
+          />
+          <Stat
+            label={t('Net after own use')}
+            value={formatUSD(net)}
+            tone={headlineTone(health, net >= 0)}
+            icon={headlineIcon(health, net >= 0)}
+          />
+        </>
+      ) : null}
     </div>
   )
 }
@@ -378,7 +417,10 @@ function ProfitRow({
 
   // State encoded in form as well as in the number, so a loss reads at a glance
   // rather than only after comparing two columns.
-  const marginClass = marginToneClass(health)
+  const ownUseOnly = isOwnUseOnly(line)
+  const marginClass = ownUseOnly
+    ? 'text-muted-foreground'
+    : marginToneClass(health)
 
   return (
     <>
@@ -395,7 +437,17 @@ function ProfitRow({
           )}
         </TableCell>
         <TableCell className='font-mono text-xs'>
-          {line.label}
+          {line.label === OWN_USE_LABEL ? t('Internal (own use)') : line.label}
+          {hasOwnUse(line) ? (
+            <Badge
+              variant='outline'
+              className='text-muted-foreground ml-2 text-[11px]'
+            >
+              {t('own use {{cost}}', {
+                cost: formatUSD(line.internal_cost_usd ?? 0),
+              })}
+            </Badge>
+          ) : null}
           {health === 'loss' ? (
             <Badge
               variant='outline'
@@ -404,7 +456,8 @@ function ProfitRow({
               {t('losing money')}
             </Badge>
           ) : null}
-          {line.unpriced_requests > 0 ? (
+          {line.unpriced_requests > 0 ||
+          (line.internal_unpriced_requests ?? 0) > 0 ? (
             <Badge
               variant='outline'
               className='text-destructive ml-2 gap-1 text-[11px]'
@@ -435,7 +488,7 @@ function ProfitRow({
         <TableCell
           className={`text-right font-mono text-xs tabular-nums ${marginClass}`}
         >
-          {formatUSD(line.margin_usd)}
+          {ownUseOnly ? '—' : formatUSD(line.margin_usd)}
         </TableCell>
         <TableCell
           className={`text-right font-mono text-xs tabular-nums ${marginClass}`}
@@ -470,7 +523,9 @@ function ProfitRow({
                   {step.amountUSD !== undefined ? (
                     <span
                       className={`font-mono tabular-nums ${
-                        step.emphasis ? marginClass : ''
+                        step.emphasis
+                          ? stepToneClass(step.amountUSD, health, marginClass)
+                          : ''
                       }`}
                     >
                       {formatUSD(step.amountUSD)}
