@@ -567,6 +567,16 @@ user's own log view no longer shows `is_model_mapped` / `upstream_model_name`
 `controller/relay.go` (the error writer), `model/log.go` and
 `relaykit/dto/channel_settings.go`.
 
+Video tasks (`service/unifyapi_hide_upstream_task.go`): a customer polls for a
+task later, and that answer is built from the upstream's stored body, so it does
+not pass the writers above. With `hide_upstream` on, both query endpoints and the
+customer's own task list show our `/v1/videos/:id/content` in place of a link on
+the upstream's host, our task id in place of its id, and the requested model; the
+download keeps only the headers a player needs. A link to another host (a
+vendor's storage) is left as it is. The stored task and the operator's list are
+unchanged. Touch points: `relay/relay_task.go`, `controller/task.go`,
+`controller/video_proxy.go`.
+
 ### Refused requests in the usage log (unreleased)
 
 A request refused before the relay -- the key's IP allow list, a disabled

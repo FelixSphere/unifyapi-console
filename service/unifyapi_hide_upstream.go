@@ -248,10 +248,14 @@ func hideUpstreamInText(c *gin.Context, text string) string {
 		text = strings.ReplaceAll(text, upstreamModel, requested)
 	}
 
-	// The upstream's name is not configured anywhere, but its address is, and
-	// "openrouter.ai" names OpenRouter. Labels under four letters are "api",
-	// "www" and the like.
-	baseURL, err := url.Parse(common.GetContextKeyString(c, constant.ContextKeyChannelBaseUrl))
+	return hideUpstreamHost(text, common.GetContextKeyString(c, constant.ContextKeyChannelBaseUrl))
+}
+
+// hideUpstreamHost removes the upstream's name from a sentence. The name is not
+// configured anywhere, but the address is, and "openrouter.ai" names OpenRouter.
+// Labels under four letters are "api", "www" and the like.
+func hideUpstreamHost(text, address string) string {
+	baseURL, err := url.Parse(address)
 	if err != nil {
 		return text
 	}

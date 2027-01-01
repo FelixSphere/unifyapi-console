@@ -177,7 +177,7 @@ func VideoProxy(c *gin.Context) {
 		return
 	}
 
-	for key, values := range resp.Header {
+	for key, values := range service.VideoHeadersForCustomer(task, resp.Header) { // UNIFYAPI-FORK
 		for _, value := range values {
 			c.Writer.Header().Add(key, value)
 		}
