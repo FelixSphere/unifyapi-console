@@ -326,8 +326,8 @@ func GetSupportAccountSummary(userId int) (*SupportAccountSummary, error) {
 	}
 	since := time.Now().Add(-24 * time.Hour).Unix()
 	var failures []Log
-	if err := LOG_DB.Select("request_id", "created_at", "type", "model_name", "content", "use_time", "is_stream").
-		Where("user_id = ? AND type = ? AND created_at >= ?", userId, LogTypeError, since).
+	if err := withoutRetriedAttempts(LOG_DB.Select("request_id", "created_at", "type", "model_name", "content", "use_time", "is_stream").
+		Where("user_id = ? AND type = ? AND created_at >= ?", userId, LogTypeError, since)).
 		Order("id desc").Limit(200).Find(&failures).Error; err != nil {
 		return nil, err
 	}
