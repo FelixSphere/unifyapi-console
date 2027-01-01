@@ -160,7 +160,9 @@ const BILLING_SECTIONS = [
     // from seeing what it did to margin.
     id: 'profit',
     titleKey: 'Profit',
-    build: () => <ProfitSection />,
+    build: (settings: BillingSettings) => (
+      <ProfitSection internalUserIds={settings.InternalUserIds} />
+    ),
   },
   {
     // UNIFYAPI-FORK: right after Profit, because it is the next question --

@@ -143,7 +143,53 @@ export function deriveMargin(line: ReconcileLine): DerivationStep[] {
       },
     })
   }
+
+  if (hasOwnUse(line)) {
+    steps.push(
+      {
+        labelKey: 'Our own use (cost)',
+        amountUSD: 0 - (line.internal_cost_usd ?? 0),
+        noteKey:
+          'Upstream cost of {{count}} requests by our own accounts. Not revenue, whatever they were charged.',
+        noteParams: { count: line.internal_requests ?? 0 },
+      },
+      {
+        labelKey: 'Net after own use',
+        amountUSD: netMargin(line),
+        emphasis: true,
+      }
+    )
+  }
+  if ((line.internal_unpriced_requests ?? 0) > 0) {
+    steps.push({
+      labelKey: 'Own use not costable',
+      noteKey:
+        '{{count}} of our own requests used models with no catalog price ({{models}}), so the cost of our own use is understated.',
+      noteParams: {
+        count: line.internal_unpriced_requests ?? 0,
+        models: (line.internal_unpriced_models ?? []).join(', '),
+      },
+    })
+  }
   return steps
+}
+
+/** The label the server gives the customer line that holds our own accounts. */
+export const OWN_USE_LABEL = 'Internal (own use)'
+
+/** hasOwnUse: our own accounts used something on this line. */
+export function hasOwnUse(line: ReconcileLine): boolean {
+  return (line.internal_requests ?? 0) > 0
+}
+
+/** isOwnUseOnly: no customer used this line, so it has no margin to judge. */
+export function isOwnUseOnly(line: ReconcileLine): boolean {
+  return hasOwnUse(line) && line.requests === 0
+}
+
+/** netMargin: what is left of the customers' margin after our own use. */
+export function netMargin(line: ReconcileLine): number {
+  return line.net_margin_usd ?? line.margin_usd - (line.internal_cost_usd ?? 0)
 }
 
 /** formatUSD renders money at a precision that keeps small lines distinct. */

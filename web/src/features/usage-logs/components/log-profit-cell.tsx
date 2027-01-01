@@ -74,6 +74,9 @@ export function LogProfitCell(props: { profit: LogProfit | undefined }) {
                 ? '—'
                 : formatMarginPercent(view.marginPct)}
             </span>
+            {view.internal && (
+              <span>{t('Our own use: counted as cost only')}</span>
+            )}
             {view.promotional && (
               <span>{t('Paid with promotional credit: no cash charged')}</span>
             )}

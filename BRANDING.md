@@ -1359,3 +1359,39 @@ New file: `relay/channel/task/sora/unifyapi_seedance20_billing.go`. Touch points
 `relay/channel/task/sora/flatkey_seedance.go`,
 `relay/channel/task/doubao/seedance_billing.go`, `adaptor.go`,
 `setting/ratio_setting/unifyapi_catalog.go`. No schema or setting change.
+
+### Our own usage is cost, never profit (unreleased)
+
+Operator decision: profit is customers' profit only. The Profit screen and the
+Profit column counted what our own accounts were charged as revenue.
+
+- **Setting**: `InternalUserIds`, comma-separated user ids, default empty
+  (every account is a customer, as before). Saved from the Profit screen or the
+  option API; anything but positive ids is refused. Its previous values are kept
+  in the pricing config history. Reporting only: billing, routing, wallets and
+  channel access of these accounts are untouched, and it applies to past
+  periods as soon as it is saved.
+- **Profit report**: every existing field describes customers only. Our own use
+  is in `internal_requests` and `internal_cost_usd`, with `net_margin_usd` =
+  margin - own use, and `internal_unpriced_requests` / `_models` for own use
+  that could not be costed. By customer it is a line of its own, "Internal (own
+  use)", because one of our accounts can sit in a customer's pricing group. The
+  CSV appends these columns at the end.
+- **Supplier side**: an invoice is compared with customers' cost plus our own,
+  since the supplier bills both. A nightly snapshot's columns hold the
+  customers' figures; `/reconcile/snapshots` adds `internal_cost_usd` from the
+  stored report, and cost + that is the supplier total. Snapshots stored
+  before the option was set are not rewritten: re-run the period with `force`.
+- **Alerts**: loss and thin-margin findings judge customers only. Own use with
+  no catalogue price raises an `unpriced-own-use` warning.
+- **Usage log**: for root, `GET /api/log/` restates our own rows as it reads
+  them: `profit.internal = true` and `profit_quota = -cost_quota`. Stored rows
+  do not change, and other admins and customers still see none of it.
+- **Not covered**: Settlement statements. A customer statement still holds
+  every account in the pricing group, and a supplier statement every request.
+
+New files: `setting/operation_setting/unifyapi_internal_users.go`,
+`web/src/features/system-settings/models/internal-users-field.tsx`. Touch
+points in upstream files, marked `UNIFYAPI-FORK`: `model/option.go`,
+`controller/log.go`, and in `web/` `features/system-settings/types.ts`,
+`billing/index.tsx` and all seven locale files. No schema change.
