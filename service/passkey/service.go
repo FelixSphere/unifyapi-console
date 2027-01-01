@@ -20,7 +20,7 @@ import (
 func BuildWebAuthn(r *http.Request) (*webauthn.WebAuthn, error) {
 	settings := system_setting.GetPasskeySettings()
 	if settings == nil {
-		return nil, errors.New("未找到 Passkey 设置")
+		return nil, errors.New("passkey settings not found")
 	}
 
 	displayName := strings.TrimSpace(settings.RPDisplayName)
@@ -84,7 +84,7 @@ func resolveOrigins(r *http.Request, settings *system_setting.PasskeySettings) (
 				continue
 			}
 			if !settings.AllowInsecureOrigin && strings.HasPrefix(strings.ToLower(trimmed), "http://") {
-				return nil, fmt.Errorf("Passkey 不允许使用不安全的 Origin: %s", trimmed)
+				return nil, fmt.Errorf("passkey does not allow an insecure origin: %s", trimmed)
 			}
 			origins = append(origins, trimmed)
 		}
@@ -98,7 +98,7 @@ func resolveOrigins(r *http.Request, settings *system_setting.PasskeySettings) (
 autoDetect:
 	scheme := detectScheme(r)
 	if scheme == "http" && !settings.AllowInsecureOrigin && r.Host != "localhost" && r.Host != "127.0.0.1" && !strings.HasPrefix(r.Host, "127.0.0.1:") && !strings.HasPrefix(r.Host, "localhost:") {
-		return nil, fmt.Errorf("Passkey 仅支持 HTTPS，当前访问: %s://%s，请在 Passkey 设置中允许不安全 Origin 或配置 HTTPS", scheme, r.Host)
+		return nil, fmt.Errorf("passkey requires HTTPS, current access is %s://%s; allow insecure origins in the passkey settings or configure HTTPS", scheme, r.Host)
 	}
 	// 优先使用请求的完整Host（包含端口）
 	host := r.Host
@@ -113,7 +113,7 @@ autoDetect:
 		}
 	}
 	if host == "" {
-		return nil, fmt.Errorf("无法确定 Passkey 的 Origin，请在系统设置或 Passkey 设置中指定。当前 Host: '%s', ServerAddress: '%s'", r.Host, system_setting.ServerAddress)
+		return nil, fmt.Errorf("cannot determine the passkey origin; set it in System Settings or the passkey settings. Current Host: '%s', ServerAddress: '%s'", r.Host, system_setting.ServerAddress)
 	}
 	if scheme == "" {
 		scheme = "https"
@@ -128,11 +128,11 @@ func resolveRPID(r *http.Request, settings *system_setting.PasskeySettings, orig
 		return hostWithoutPort(rpID), nil
 	}
 	if len(origins) == 0 {
-		return "", errors.New("Passkey 未配置 Origin，无法推导 RPID")
+		return "", errors.New("passkey origin is not configured, so the RP ID cannot be derived")
 	}
 	parsed, err := url.Parse(origins[0])
 	if err != nil {
-		return "", fmt.Errorf("无法解析 Passkey Origin: %w", err)
+		return "", fmt.Errorf("cannot parse the passkey origin: %w", err)
 	}
 	return hostWithoutPort(parsed.Host), nil
 }

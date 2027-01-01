@@ -434,7 +434,7 @@ func TokenAuth() func(c *gin.Context) {
 			logger.LogDebug(c, "Token has IP restrictions, checking client IP %s", clientIp)
 			ip := net.ParseIP(clientIp)
 			if ip == nil {
-				abortWithOpenAiMessage(c, http.StatusForbidden, "无法解析客户端 IP 地址")
+				abortWithOpenAiMessage(c, http.StatusForbidden, "cannot read the client IP address, so this API key's IP allowlist cannot be checked")
 				return
 			}
 			if common.IsIpInCIDRList(ip, allowIps) == false {
@@ -444,10 +444,10 @@ func TokenAuth() func(c *gin.Context) {
 				// The token is known by this point, so naming it is both safer
 				// and more useful than eight characters of a valid secret.
 				logAuthRejectionForToken(c, "client ip outside the token's allow list", token)
-				abortWithOpenAiMessage(c, http.StatusForbidden, "您的 IP 不在令牌允许访问的列表中", types.ErrorCodeAccessDenied)
+				abortWithOpenAiMessage(c, http.StatusForbidden, "your IP address is not in this API key's IP allowlist; call from an allowed address or edit the allowlist in the console", types.ErrorCodeAccessDenied)
 				// UNIFYAPI-FORK: the address is what the key's owner needs to
 				// tell their own traffic from someone else holding the key.
-				noteRequestRefusal(c, fmt.Sprintf("您的 IP 不在令牌允许访问的列表中 (client IP: %s)", clientIp), string(types.ErrorCodeAccessDenied))
+				noteRequestRefusal(c, fmt.Sprintf("your IP address is not in this API key's IP allowlist; call from an allowed address or edit the allowlist in the console (client IP: %s)", clientIp), string(types.ErrorCodeAccessDenied))
 				return
 			}
 			logger.LogDebug(c, "Client IP %s passed the token IP restrictions check", clientIp)
@@ -477,12 +477,12 @@ func TokenAuth() func(c *gin.Context) {
 		if tokenGroup != "" && tokenGroup != "auto" {
 			// check common.UserUsableGroups[userGroup]
 			if _, ok := service.GetUserUsableGroups(userGroup)[tokenGroup]; !ok {
-				abortWithOpenAiMessage(c, http.StatusForbidden, fmt.Sprintf("无权访问 %s 分组", tokenGroup))
+				abortWithOpenAiMessage(c, http.StatusForbidden, fmt.Sprintf("this API key uses group %s, which is not available to your account; choose another group for the key in the console", tokenGroup))
 				return
 			}
 			// check group in common.GroupRatio
 			if !ratio_setting.ContainsGroupRatio(tokenGroup) {
-				abortWithOpenAiMessage(c, http.StatusForbidden, fmt.Sprintf("分组 %s 已被弃用", tokenGroup))
+				abortWithOpenAiMessage(c, http.StatusForbidden, fmt.Sprintf("this API key uses group %s, which has been retired; choose another group for the key in the console", tokenGroup))
 				return
 			}
 		}
@@ -503,6 +503,8 @@ func effectiveUsingGroup(userGroup, tokenGroup string) string {
 	}
 	return tokenGroup
 }
+
+const errSpecificChannelNotAllowed = "only administrators can send a request to a specific channel; remove the channel suffix from the API key"
 
 func SetupContextForToken(c *gin.Context, token *model.Token, parts ...string) error {
 	if token == nil {
@@ -541,8 +543,8 @@ func SetupContextForToken(c *gin.Context, token *model.Token, parts ...string) e
 			c.Set("specific_channel_id", parts[1])
 		} else {
 			c.Header("specific_channel_version", "701e3ae1dc3f7975556d354e0675168d004891c8")
-			abortWithOpenAiMessage(c, http.StatusForbidden, "普通用户不支持指定渠道")
-			return fmt.Errorf("普通用户不支持指定渠道")
+			abortWithOpenAiMessage(c, http.StatusForbidden, errSpecificChannelNotAllowed)
+			return errors.New(errSpecificChannelNotAllowed)
 		}
 	}
 	return nil

@@ -48,23 +48,23 @@ type StripeAdaptor struct {
 
 func (*StripeAdaptor) RequestAmount(c *gin.Context, req *StripePayRequest) {
 	if req.Amount < getStripeMinTopup() {
-		c.JSON(http.StatusOK, gin.H{"message": "error", "data": fmt.Sprintf("充值数量不能小于 %d", getStripeMinTopup())})
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": fmt.Sprintf("the top-up amount cannot be less than %d", getStripeMinTopup())})
 		return
 	}
 	id := c.GetInt("id")
 	group, err := model.GetUserGroup(id, true)
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "获取用户分组失败"})
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "failed to load your user group"})
 		return
 	}
 	currency, ok := findEstimateCurrency(req.Currency)
 	if !ok {
-		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "不支持的结算货币"})
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "unsupported settlement currency"})
 		return
 	}
 	payMoney := getStripePayMoney(float64(req.Amount), group, currency)
 	if payMoney <= 0.01 {
-		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "充值金额过低"})
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "the top-up amount is too low"})
 		return
 	}
 	digits := int(setting.StripeCurrencyExponent(currency.Code))
@@ -73,25 +73,25 @@ func (*StripeAdaptor) RequestAmount(c *gin.Context, req *StripePayRequest) {
 
 func (*StripeAdaptor) RequestPay(c *gin.Context, req *StripePayRequest) {
 	if req.PaymentMethod != model.PaymentMethodStripe {
-		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "不支持的支付渠道"})
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "unsupported payment channel"})
 		return
 	}
 	if req.Amount < getStripeMinTopup() {
-		c.JSON(http.StatusOK, gin.H{"message": fmt.Sprintf("充值数量不能小于 %d", getStripeMinTopup()), "data": 10})
+		c.JSON(http.StatusOK, gin.H{"message": fmt.Sprintf("the top-up amount cannot be less than %d", getStripeMinTopup()), "data": 10})
 		return
 	}
 	if req.Amount > 10000 {
-		c.JSON(http.StatusOK, gin.H{"message": "充值数量不能大于 10000", "data": 10})
+		c.JSON(http.StatusOK, gin.H{"message": "the top-up amount cannot be greater than 10000", "data": 10})
 		return
 	}
 
 	if req.SuccessURL != "" && common.ValidateRedirectURL(req.SuccessURL) != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"message": "支付成功重定向URL不在可信任域名列表中", "data": ""})
+		c.JSON(http.StatusBadRequest, gin.H{"message": "the payment success redirect URL is not in the trusted domain list", "data": ""})
 		return
 	}
 
 	if req.CancelURL != "" && common.ValidateRedirectURL(req.CancelURL) != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"message": "支付取消重定向URL不在可信任域名列表中", "data": ""})
+		c.JSON(http.StatusBadRequest, gin.H{"message": "the payment cancel redirect URL is not in the trusted domain list", "data": ""})
 		return
 	}
 
@@ -101,7 +101,7 @@ func (*StripeAdaptor) RequestPay(c *gin.Context, req *StripePayRequest) {
 	// user acted on when they query the amount they were actually charged.
 	shownCurrency, ok := findEstimateCurrency(req.Currency)
 	if !ok {
-		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "不支持的结算货币"})
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "unsupported settlement currency"})
 		return
 	}
 
@@ -119,7 +119,7 @@ func (*StripeAdaptor) RequestPay(c *gin.Context, req *StripePayRequest) {
 	payLink, err := genStripeLink(referenceId, user.StripeCustomer, user.Email, req.Amount, req.SuccessURL, req.CancelURL)
 	if err != nil {
 		logger.LogError(c.Request.Context(), fmt.Sprintf("Stripe 创建 Checkout Session 失败 user_id=%d trade_no=%s amount=%d currency=%s error=%q", id, referenceId, req.Amount, shownCurrency.Code, err.Error()))
-		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "拉起支付失败"})
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "failed to start the payment; please try again"})
 		return
 	}
 
@@ -136,7 +136,7 @@ func (*StripeAdaptor) RequestPay(c *gin.Context, req *StripePayRequest) {
 	err = topUp.Insert()
 	if err != nil {
 		logger.LogError(c.Request.Context(), fmt.Sprintf("Stripe 创建充值订单失败 user_id=%d trade_no=%s amount=%d currency=%s error=%q", id, referenceId, req.Amount, shownCurrency.Code, err.Error()))
-		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "创建订单失败"})
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "failed to create the order; please try again"})
 		return
 	}
 	// money is the stored credit basis, not a fiat amount. shown_currency is what
@@ -155,7 +155,7 @@ func RequestStripeAmount(c *gin.Context) {
 	var req StripePayRequest
 	err := c.ShouldBindJSON(&req)
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "参数错误"})
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "invalid parameters"})
 		return
 	}
 	stripeAdaptor.RequestAmount(c, &req)
@@ -165,7 +165,7 @@ func RequestStripePay(c *gin.Context) {
 	var req StripePayRequest
 	err := c.ShouldBindJSON(&req)
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "参数错误"})
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "invalid parameters"})
 		return
 	}
 	stripeAdaptor.RequestPay(c, &req)
@@ -374,7 +374,7 @@ func sessionExpired(ctx context.Context, event stripe.Event) {
 // Returns the checkout session URL or an error if the session creation fails.
 func genStripeLink(referenceId string, customerId string, email string, amount int64, successURL string, cancelURL string) (string, error) {
 	if !strings.HasPrefix(setting.StripeApiSecret, "sk_") && !strings.HasPrefix(setting.StripeApiSecret, "rk_") {
-		return "", fmt.Errorf("无效的Stripe API密钥")
+		return "", fmt.Errorf("invalid Stripe API key")
 	}
 
 	lineItem, err := stripeTopUpLineItem(amount)
@@ -439,7 +439,7 @@ func stripeTopUpLineItem(amount int64) (*stripe.CheckoutSessionLineItemParams, e
 	// Checkout line items take a price, not a product; a prod_ id here would
 	// otherwise fail as an opaque Stripe 400 on every topup attempt.
 	if !strings.HasPrefix(setting.StripePriceId, "price_") {
-		return nil, fmt.Errorf("无效的Stripe价格ID，应以 price_ 开头")
+		return nil, fmt.Errorf("invalid Stripe price ID; it must start with price_")
 	}
 	return &stripe.CheckoutSessionLineItemParams{
 		Price:    stripe.String(setting.StripePriceId),

@@ -55,7 +55,7 @@ func HasCheckedInToday(userId int) (bool, error) {
 func UserCheckin(userId int) (*Checkin, error) {
 	setting := operation_setting.GetCheckinSetting()
 	if !setting.Enabled {
-		return nil, errors.New("签到功能未启用")
+		return nil, errors.New("check-in is not enabled")
 	}
 
 	// 检查今天是否已签到
@@ -64,7 +64,7 @@ func UserCheckin(userId int) (*Checkin, error) {
 		return nil, err
 	}
 	if hasChecked {
-		return nil, errors.New("今日已签到")
+		return nil, errors.New("you have already checked in today")
 	}
 
 	// 计算随机额度奖励
@@ -97,12 +97,12 @@ func userCheckinWithTransaction(checkin *Checkin, userId int, quotaAwarded int) 
 		// 步骤1: 创建签到记录
 		// 数据库有唯一约束 (user_id, checkin_date)，可以防止并发重复签到
 		if err := tx.Create(checkin).Error; err != nil {
-			return errors.New("签到失败，请稍后重试")
+			return errors.New("check-in failed; please try again later")
 		}
 
 		// 步骤2: 在事务中增加用户额度
 		if _, err := IncreaseUserQuotaWithTx(WithLedger(tx, LedgerFor(LedgerReasonCheckin, "checkin", checkin.Id)), userId, quotaAwarded); err != nil { // UNIFYAPI-FORK: ledger reason
-			return errors.New("签到失败：更新额度出错")
+			return errors.New("check-in failed: could not update the balance")
 		}
 
 		return nil
@@ -121,7 +121,7 @@ func userCheckinWithoutTransaction(checkin *Checkin, userId int, quotaAwarded in
 	// 步骤1: 创建签到记录
 	// 数据库有唯一约束 (user_id, checkin_date)，可以防止并发重复签到
 	if err := DB.Create(checkin).Error; err != nil {
-		return nil, errors.New("签到失败，请稍后重试")
+		return nil, errors.New("check-in failed; please try again later")
 	}
 
 	// 步骤2: 增加用户额度
@@ -129,7 +129,7 @@ func userCheckinWithoutTransaction(checkin *Checkin, userId int, quotaAwarded in
 	if err := IncreaseUserQuotaFor(LedgerFor(LedgerReasonCheckin, "checkin", checkin.Id), userId, quotaAwarded, true); err != nil { // UNIFYAPI-FORK: ledger reason
 		// 如果增加额度失败，需要回滚签到记录
 		DB.Delete(checkin)
-		return nil, errors.New("签到失败：更新额度出错")
+		return nil, errors.New("check-in failed: could not update the balance")
 	}
 
 	return checkin, nil

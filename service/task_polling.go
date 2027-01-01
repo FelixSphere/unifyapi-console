@@ -51,8 +51,8 @@ func sweepTimedOutTasks(ctx context.Context) {
 		return
 	}
 
-	reason := fmt.Sprintf("任务超时（%d分钟）", constant.TaskTimeoutMinutes)
-	legacyReason := "任务超时（旧系统遗留任务，不进行退款，请联系管理员）"
+	reason := fmt.Sprintf("task timed out after %d minutes", constant.TaskTimeoutMinutes)
+	legacyReason := "task timed out; it was submitted before the current billing system and is not refunded automatically, please contact the administrator"
 	now := time.Now().Unix()
 	timedOutCount := 0
 
@@ -225,7 +225,7 @@ func updateSunoTasks(ctx context.Context, channelId int, taskIds []string, taskM
 			}
 		}
 		err = model.TaskBulkUpdateByID(failedIDs, map[string]any{
-			"fail_reason": fmt.Sprintf("获取渠道信息失败，请联系管理员，渠道ID：%d", channelId),
+			"fail_reason": fmt.Sprintf("failed to load the channel for this task (channel ID %d); please contact the administrator", channelId),
 			"status":      "FAILURE",
 			"progress":    "100%",
 		})

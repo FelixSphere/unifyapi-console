@@ -628,7 +628,7 @@ func TestAdminCompleteTopUpRefusesBinancePayOrders(t *testing.T) {
 	AdminCompleteTopUp(c)
 	body := decodeBody(t, rec)
 	assert.Equal(t, false, body["success"])
-	assert.Contains(t, body["message"], "匹配")
+	assert.Contains(t, body["message"], "matched to a Binance payment")
 	assert.Equal(t, 0, binanceQuotaOf(t, 1))
 }
 

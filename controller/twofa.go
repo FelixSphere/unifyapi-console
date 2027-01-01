@@ -48,7 +48,7 @@ func Setup2FA(c *gin.Context) {
 	if existing != nil && existing.IsEnabled {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
-			"message": "用户已启用2FA，请先禁用后重新设置",
+			"message": "two-factor authentication is already enabled; disable it before setting it up again",
 		})
 		return
 	}
@@ -74,7 +74,7 @@ func Setup2FA(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
-			"message": "生成2FA密钥失败",
+			"message": "failed to generate the two-factor authentication secret",
 		})
 		common.SysLog("生成TOTP密钥失败: " + err.Error())
 		return
@@ -85,7 +85,7 @@ func Setup2FA(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
-			"message": "生成备用码失败",
+			"message": "failed to generate backup codes",
 		})
 		common.SysLog("生成备用码失败: " + err.Error())
 		return
@@ -110,7 +110,7 @@ func Setup2FA(c *gin.Context) {
 	if err := model.CreatePendingTwoFASetupBackupCodes(userId, backupCodes); err != nil {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
-			"message": "保存备用码失败",
+			"message": "failed to save backup codes",
 		})
 		common.SysLog("保存备用码失败: " + err.Error())
 		return
@@ -121,7 +121,7 @@ func Setup2FA(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"message": "2FA设置初始化成功，请使用认证器扫描二维码并输入验证码完成设置",
+		"message": "two-factor setup started; scan the QR code with your authenticator app and enter the code to finish",
 		"data": Setup2FAResponse{
 			Secret:      key.Secret(),
 			QRCodeData:  qrCodeData,
@@ -136,7 +136,7 @@ func Enable2FA(c *gin.Context) {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
-			"message": "参数错误",
+			"message": "invalid parameters",
 		})
 		return
 	}
@@ -152,14 +152,14 @@ func Enable2FA(c *gin.Context) {
 	if twoFA == nil {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
-			"message": "请先完成2FA初始化设置",
+			"message": "start two-factor setup first",
 		})
 		return
 	}
 	if twoFA.IsEnabled {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
-			"message": "2FA已经启用",
+			"message": "two-factor authentication is already enabled",
 		})
 		return
 	}
@@ -177,14 +177,14 @@ func Enable2FA(c *gin.Context) {
 	if !common.ValidateTOTPCode(twoFA.Secret, cleanCode) {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
-			"message": "验证码或备用码错误，请重试",
+			"message": "the verification code or backup code is incorrect; please try again",
 		})
 		return
 	}
 
 	identity, ok := middleware.GetSessionAuthIdentity(c)
 	if !ok {
-		common.ApiError(c, errors.New("当前认证方式不支持安全验证"))
+		common.ApiError(c, errors.New("this sign-in method does not support security verification; sign in to the console with your account"))
 		return
 	}
 	// 启用2FA并原子推进用户鉴权版本
@@ -203,7 +203,7 @@ func Enable2FA(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"message": "两步验证启用成功",
+		"message": "two-factor authentication enabled",
 		"data":    authRotationData(bundle),
 	})
 }
@@ -214,7 +214,7 @@ func Disable2FA(c *gin.Context) {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
-			"message": "参数错误",
+			"message": "invalid parameters",
 		})
 		return
 	}
@@ -230,7 +230,7 @@ func Disable2FA(c *gin.Context) {
 	if twoFA == nil || !twoFA.IsEnabled {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
-			"message": "用户未启用2FA",
+			"message": "two-factor authentication is not enabled for this user",
 		})
 		return
 	}
@@ -260,14 +260,14 @@ func Disable2FA(c *gin.Context) {
 	if !isValidTOTP && !isValidBackup {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
-			"message": "验证码或备用码错误，请重试",
+			"message": "the verification code or backup code is incorrect; please try again",
 		})
 		return
 	}
 
 	identity, ok := middleware.GetSessionAuthIdentity(c)
 	if !ok {
-		common.ApiError(c, errors.New("当前认证方式不支持安全验证"))
+		common.ApiError(c, errors.New("this sign-in method does not support security verification; sign in to the console with your account"))
 		return
 	}
 	// 禁用2FA并原子推进用户鉴权版本
@@ -286,7 +286,7 @@ func Disable2FA(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"message": "两步验证已禁用",
+		"message": "two-factor authentication disabled",
 		"data":    authRotationData(bundle),
 	})
 }
@@ -333,7 +333,7 @@ func RegenerateBackupCodes(c *gin.Context) {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
-			"message": "参数错误",
+			"message": "invalid parameters",
 		})
 		return
 	}
@@ -349,7 +349,7 @@ func RegenerateBackupCodes(c *gin.Context) {
 	if twoFA == nil || !twoFA.IsEnabled {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
-			"message": "用户未启用2FA",
+			"message": "two-factor authentication is not enabled for this user",
 		})
 		return
 	}
@@ -375,7 +375,7 @@ func RegenerateBackupCodes(c *gin.Context) {
 	if !valid {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
-			"message": "验证码或备用码错误，请重试",
+			"message": "the verification code or backup code is incorrect; please try again",
 		})
 		return
 	}
@@ -385,7 +385,7 @@ func RegenerateBackupCodes(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
-			"message": "生成备用码失败",
+			"message": "failed to generate backup codes",
 		})
 		common.SysLog("生成备用码失败: " + err.Error())
 		return
@@ -393,14 +393,14 @@ func RegenerateBackupCodes(c *gin.Context) {
 
 	identity, ok := middleware.GetSessionAuthIdentity(c)
 	if !ok {
-		common.ApiError(c, errors.New("当前认证方式不支持安全验证"))
+		common.ApiError(c, errors.New("this sign-in method does not support security verification; sign in to the console with your account"))
 		return
 	}
 	// 保存新的备用码并原子推进用户鉴权版本
 	if err := model.ReplaceBackupCodesWithAuthVersion(userId, backupCodes); err != nil {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
-			"message": "保存备用码失败",
+			"message": "failed to save backup codes",
 		})
 		common.SysLog("保存备用码失败: " + err.Error())
 		return
@@ -418,7 +418,7 @@ func RegenerateBackupCodes(c *gin.Context) {
 	data["backup_codes"] = backupCodes
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"message": "备用码重新生成成功",
+		"message": "backup codes regenerated",
 		"data":    data,
 	})
 }
@@ -429,7 +429,7 @@ func Verify2FALogin(c *gin.Context) {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
-			"message": "参数错误",
+			"message": "invalid parameters",
 		})
 		return
 	}
@@ -438,7 +438,7 @@ func Verify2FALogin(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
-			"message": "会话已过期，请重新登录",
+			"message": "your session has expired; please sign in again",
 		})
 		return
 	}
@@ -447,14 +447,14 @@ func Verify2FALogin(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
-			"message": "用户不存在",
+			"message": "user does not exist",
 		})
 		return
 	}
 	if user.Status != common.UserStatusEnabled {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
-			"message": "用户已被禁用",
+			"message": "this user has been disabled",
 		})
 		return
 	}
@@ -462,7 +462,7 @@ func Verify2FALogin(c *gin.Context) {
 	if err := common.UnmarshalJsonStr(flow.Payload, &flowPayload); err != nil || flowPayload.AuthVersion <= 0 || flowPayload.AuthVersion != user.AuthVersion {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
-			"message": "会话已过期，请重新登录",
+			"message": "your session has expired; please sign in again",
 		})
 		return
 	}
@@ -476,7 +476,7 @@ func Verify2FALogin(c *gin.Context) {
 	if twoFA == nil || !twoFA.IsEnabled {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
-			"message": "用户未启用2FA",
+			"message": "two-factor authentication is not enabled for this user",
 		})
 		return
 	}
@@ -506,7 +506,7 @@ func Verify2FALogin(c *gin.Context) {
 	if !isValidTOTP && !isValidBackup {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
-			"message": "验证码或备用码错误，请重试",
+			"message": "the verification code or backup code is incorrect; please try again",
 		})
 		return
 	}
@@ -517,7 +517,7 @@ func Verify2FALogin(c *gin.Context) {
 	}); err != nil {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
-			"message": "会话已过期，请重新登录",
+			"message": "your session has expired; please sign in again",
 		})
 		return
 	}
@@ -547,7 +547,7 @@ func AdminDisable2FA(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
-			"message": "用户ID格式错误",
+			"message": "invalid user ID format",
 		})
 		return
 	}
@@ -563,7 +563,7 @@ func AdminDisable2FA(c *gin.Context) {
 	if !canManageTargetRole(myRole, targetUser.Role) {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
-			"message": "无权操作同级或更高级用户的2FA设置",
+			"message": "you cannot change two-factor settings of a user at or above your own role",
 		})
 		return
 	}
@@ -573,7 +573,7 @@ func AdminDisable2FA(c *gin.Context) {
 		if errors.Is(err, model.ErrTwoFANotEnabled) {
 			c.JSON(http.StatusOK, gin.H{
 				"success": false,
-				"message": "用户未启用2FA",
+				"message": "two-factor authentication is not enabled for this user",
 			})
 			return
 		}
@@ -589,6 +589,6 @@ func AdminDisable2FA(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"message": "用户2FA已被强制禁用",
+		"message": "two-factor authentication was disabled for this user",
 	})
 }
