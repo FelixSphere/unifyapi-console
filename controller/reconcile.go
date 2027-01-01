@@ -144,6 +144,10 @@ func ExportReconciliationCSV(c *gin.Context) {
 	_ = writer.Write([]string{
 		string(report.GroupBy), "requests", "prompt_tokens", "cached_tokens", "completion_tokens",
 		"revenue_usd", "cost_usd", "margin_usd", "margin_pct", "unpriced_requests", "unpriced_models",
+		// UNIFYAPI-FORK: appended, so a sheet that reads columns by position
+		// keeps working. The columns before these describe customers only.
+		"internal_requests", "internal_cost_usd", "net_margin_usd",
+		"internal_unpriced_requests", "internal_unpriced_models",
 	})
 
 	writeLine := func(line service.ReconcileLine) {
@@ -159,6 +163,11 @@ func ExportReconciliationCSV(c *gin.Context) {
 			strconv.FormatFloat(line.MarginPct, 'f', 2, 64),
 			strconv.FormatInt(line.UnpricedRequests, 10),
 			joinStrings(line.UnpricedModels, " "),
+			strconv.FormatInt(line.InternalRequests, 10),
+			strconv.FormatFloat(line.InternalCostUSD, 'f', 4, 64),
+			strconv.FormatFloat(line.NetMarginUSD, 'f', 4, 64),
+			strconv.FormatInt(line.InternalUnpricedRequests, 10),
+			joinStrings(line.InternalUnpricedModels, " "),
 		})
 	}
 

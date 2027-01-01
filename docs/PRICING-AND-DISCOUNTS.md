@@ -319,6 +319,10 @@ curl -s "$CONSOLE/api/pricing/reconcile?start=2026-08-01&end=2026-08-31&group_by
 | critical | `invoice-variance` | 厂商发票**高于**模型 >2% → 有没记账的真实支出 |
 | warning | `thin-margin` | 毛利低于 10% → 厂商一涨价就翻负 |
 | warning | `invoice-variance` | 发票**低于**模型 >2% → 有谈好的折扣没配进去 |
+| warning | `unpriced-own-use` | 我们自己的账号用了价目表外的模型 → 自用成本偏低 |
+
+**自用只算成本**：option `InternalUserIds`（逗号分隔的用户 ID，默认空）里的账号不计收入，成本单列为 `internal_cost_usd`，
+`net_margin_usd` = 客户毛利 − 自用成本。毛利告警只看客户；和厂商发票比对时两部分成本相加。
 
 金额下限 $1：低于一美元的行由取整和单次请求主导，报出来只会淹没真正的问题。
 告警按"严重度 → 涉及金额绝对值"排序，所以列表第一条就是该先修的那个。

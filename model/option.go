@@ -186,6 +186,9 @@ func InitOptionMap() {
 	// UNIFYAPI-FORK: what our upstream charges us, per channel. Reconciliation
 	// only -- never customer billing.
 	common.OptionMap["ChannelCostRatio"] = ratio_setting.ChannelCostRatio2JSONString()
+	// UNIFYAPI-FORK: our own accounts, whose usage is cost and never revenue.
+	// Reporting only. See setting/operation_setting/unifyapi_internal_users.go.
+	common.OptionMap[operation_setting.InternalUserIdsOptionKey] = ""
 	// UNIFYAPI-FORK: posted terms on which we buy vendor credits from suppliers.
 	common.OptionMap["CreditSupplyTerms"] = CreditSupplyTerms2JSONString()
 	common.OptionMap["ModelRatio"] = ratio_setting.ModelRatio2JSONString()
@@ -335,6 +338,11 @@ func validateOptionValueWithDB(db *gorm.DB, key string, value string) error {
 	// UNIFYAPI-FORK: 0 or at least 30 days.
 	if key == common.LogRetentionDaysOptionKey {
 		_, err := common.ParseLogRetentionDays(value)
+		return err
+	}
+	// UNIFYAPI-FORK: a mistyped id would count our own usage as profit.
+	if key == operation_setting.InternalUserIdsOptionKey {
+		_, err := operation_setting.ParseInternalUserIds(value)
 		return err
 	}
 	if key == "RegisterIPDailyLimit" {
@@ -870,6 +878,9 @@ func updateOptionMapLocked(key string, value string) (err error) {
 		err = ratio_setting.UpdateGroupModelDiscountByJSONString(value)
 	case "ChannelCostRatio":
 		err = ratio_setting.UpdateChannelCostRatioByJSONString(value)
+	// UNIFYAPI-FORK: our own accounts.
+	case operation_setting.InternalUserIdsOptionKey:
+		err = operation_setting.UpdateInternalUserIds(value)
 	case "CreditSupplyTerms":
 		err = UpdateCreditSupplyTermsByJSONString(value)
 	// UNIFYAPI-FORK: admin-added prices, merged on top of the code catalog.

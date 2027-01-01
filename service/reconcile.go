@@ -32,6 +32,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 )
 
@@ -79,6 +80,32 @@ type ReconcileLine struct {
 	// margin, and a reader has to know that.
 	UnpricedRequests int64    `json:"unpriced_requests"`
 	UnpricedModels   []string `json:"unpriced_models,omitempty"`
+
+	// UNIFYAPI-FORK: usage by our own accounts (option InternalUserIds). What
+	// those accounts are charged is our own money, so it is never revenue; what
+	// the upstream charges for them is real. Every field above describes
+	// customers only, so averages and margins do too, and our own use is
+	// counted here. All zero while the option is empty.
+	InternalRequests int64   `json:"internal_requests"`
+	InternalCostUSD  float64 `json:"internal_cost_usd"`
+	// NetMarginUSD is the customers' margin less what our own use cost.
+	NetMarginUSD float64 `json:"net_margin_usd"`
+	// InternalUnpricedRequests is UnpricedRequests for our own use: its cost is
+	// missing from InternalCostUSD, not from the customers' margin.
+	InternalUnpricedRequests int64    `json:"internal_unpriced_requests,omitempty"`
+	InternalUnpricedModels   []string `json:"internal_unpriced_models,omitempty"`
+}
+
+// TotalCostUSD is everything the upstream charges for on this line, whoever
+// used it. This is the figure a supplier's invoice has to match.
+func (line ReconcileLine) TotalCostUSD() float64 {
+	return line.CostUSD + line.InternalCostUSD
+}
+
+// internalOnly reports a line with no customer usage at all. It has no margin
+// to judge.
+func (line ReconcileLine) internalOnly() bool {
+	return line.Requests == 0 && line.InternalRequests > 0
 }
 
 // ReconcileReport is the whole answer: lines plus a total computed from the
@@ -117,11 +144,13 @@ func RevenueUSD(quota int64) float64 {
 	return float64(quota) / common.QuotaPerUnit
 }
 
-// Reconcile aggregates usage rows into a report along one dimension.
+// Reconcile aggregates usage rows into a report along one dimension. Rows of
+// our own accounts are kept apart from the customers': see ReconcileLine.
 func Reconcile(rows []model.UsageRow, groupBy GroupBy) ReconcileReport {
 	type bucket struct {
-		line     ReconcileLine
-		unpriced map[string]bool
+		line             ReconcileLine
+		unpriced         map[string]bool
+		internalUnpriced map[string]bool
 	}
 	buckets := map[string]*bucket{}
 	order := []string{}
@@ -131,11 +160,24 @@ func Reconcile(rows []model.UsageRow, groupBy GroupBy) ReconcileReport {
 		entry, ok := buckets[key]
 		if !ok {
 			entry = &bucket{
-				line:     ReconcileLine{Key: key, Label: label},
-				unpriced: map[string]bool{},
+				line:             ReconcileLine{Key: key, Label: label},
+				unpriced:         map[string]bool{},
+				internalUnpriced: map[string]bool{},
 			}
 			buckets[key] = entry
 			order = append(order, key)
+		}
+
+		cost, priced := ratio_setting.UpstreamCostUSD(row.Model, row.ChannelID, usageOf(row))
+		if operation_setting.IsInternalUser(row.UserID) {
+			entry.line.InternalRequests += row.Requests
+			if priced {
+				entry.line.InternalCostUSD += cost
+			} else {
+				entry.line.InternalUnpricedRequests += row.Requests
+				entry.internalUnpriced[row.Model] = true
+			}
+			continue
 		}
 
 		entry.line.Requests += row.Requests
@@ -145,7 +187,6 @@ func Reconcile(rows []model.UsageRow, groupBy GroupBy) ReconcileReport {
 		entry.line.CompletionTokens += row.CompletionTokens
 		entry.line.RevenueUSD += RevenueUSD(row.Quota)
 
-		cost, priced := ratio_setting.UpstreamCostUSD(row.Model, row.ChannelID, usageOf(row))
 		if priced {
 			entry.line.CostUSD += cost
 		} else {
@@ -162,6 +203,7 @@ func Reconcile(rows []model.UsageRow, groupBy GroupBy) ReconcileReport {
 		entry := buckets[key]
 		line := entry.line
 		line.UnpricedModels = sortedKeys(entry.unpriced)
+		line.InternalUnpricedModels = sortedKeys(entry.internalUnpriced)
 		finalizeLine(&line)
 		report.Lines = append(report.Lines, line)
 
@@ -173,11 +215,18 @@ func Reconcile(rows []model.UsageRow, groupBy GroupBy) ReconcileReport {
 		report.Total.RevenueUSD += line.RevenueUSD
 		report.Total.CostUSD += line.CostUSD
 		report.Total.UnpricedRequests += line.UnpricedRequests
+		report.Total.InternalRequests += line.InternalRequests
+		report.Total.InternalCostUSD += line.InternalCostUSD
+		report.Total.InternalUnpricedRequests += line.InternalUnpricedRequests
 	}
 
 	// Biggest revenue first: a 40% margin on the top model matters more than a
-	// 90% margin on a model nobody calls.
+	// 90% margin on a model nobody calls. Lines with no revenue are ordered by
+	// what our own use of them cost.
 	sort.SliceStable(report.Lines, func(i, j int) bool {
+		if report.Lines[i].RevenueUSD == report.Lines[j].RevenueUSD {
+			return report.Lines[i].InternalCostUSD > report.Lines[j].InternalCostUSD
+		}
 		return report.Lines[i].RevenueUSD > report.Lines[j].RevenueUSD
 	})
 
@@ -205,10 +254,19 @@ func Reconcile(rows []model.UsageRow, groupBy GroupBy) ReconcileReport {
 // infinity there would both be lies.
 func finalizeLine(line *ReconcileLine) {
 	line.MarginUSD = line.RevenueUSD - line.CostUSD
+	line.NetMarginUSD = line.MarginUSD - line.InternalCostUSD
 	if line.RevenueUSD != 0 {
 		line.MarginPct = line.MarginUSD / line.RevenueUSD * 100
 	}
 }
+
+// internalCustomerKey is the customer line that holds our own accounts. It
+// cannot equal a customer's key: those are a prefixed pricing group or a
+// numeric user id.
+const internalCustomerKey = "internal"
+
+// internalCustomerLabel is matched by the profit screen, which translates it.
+const internalCustomerLabel = "Internal (own use)"
 
 func reconcileKey(row model.UsageRow, groupBy GroupBy) (key, label string) {
 	switch groupBy {
@@ -219,6 +277,11 @@ func reconcileKey(row model.UsageRow, groupBy GroupBy) (key, label string) {
 			label = "channel " + key
 		}
 	case GroupByCustomer:
+		// UNIFYAPI-FORK: one of our accounts can sit in a real customer's
+		// pricing group, and its usage is not that customer's.
+		if operation_setting.IsInternalUser(row.UserID) {
+			return internalCustomerKey, internalCustomerLabel
+		}
 		// UNIFYAPI-FORK: User Group is the customer/company boundary. Several
 		// login accounts can belong to GenAI, and a customer report must fold
 		// all of them into one line rather than emit one pseudo-customer each.
@@ -334,6 +397,9 @@ const varianceTolerancePct = 2.0
 // amounts. Vendors present on either side appear in the result, because a
 // vendor we modelled but were not invoiced for -- and one we were invoiced for
 // but never modelled -- are both findings.
+//
+// Modelled cost here includes our own accounts' use: a supplier invoices us for
+// every request, not only the ones a customer paid for.
 func CompareVendorInvoices(report ReconcileReport, invoiced map[string]float64) []VendorVariance {
 	if report.GroupBy != GroupByVendor {
 		return nil
@@ -341,7 +407,7 @@ func CompareVendorInvoices(report ReconcileReport, invoiced map[string]float64) 
 
 	modelled := map[string]float64{}
 	for _, line := range report.Lines {
-		modelled[line.Key] = line.CostUSD
+		modelled[line.Key] = line.TotalCostUSD()
 	}
 
 	vendors := map[string]bool{}

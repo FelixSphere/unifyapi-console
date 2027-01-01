@@ -26,6 +26,7 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 )
 
 // billingConfigKeys are the options rows that decide what a customer is charged
@@ -40,6 +41,9 @@ var billingConfigKeys = map[string]bool{
 	"ChannelCostRatio":   true,
 	"GroupRatio":         true,
 	"GroupGroupRatio":    true,
+	// Prices nothing, but decides whose usage counts as revenue: losing it
+	// turns our own testing back into reported profit.
+	operation_setting.InternalUserIdsOptionKey: true,
 }
 
 // IsBillingConfigKey reports whether a key is snapshotted before overwrite.

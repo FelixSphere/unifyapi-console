@@ -124,7 +124,24 @@ func EvaluateReconcileAlerts(report ReconcileReport, thresholds AlertThresholds)
 			})
 		}
 
-		if line.RevenueUSD < thresholds.MinRevenueUSD {
+		// UNIFYAPI-FORK: the same hole in our own use. It overstates nobody's
+		// margin, so it is a data gap rather than a loss.
+		if line.InternalUnpricedRequests > 0 {
+			alerts = append(alerts, ReconcileAlert{
+				Severity: AlertWarning,
+				Kind:     "unpriced-own-use",
+				Subject:  line.Label,
+				Detail: fmt.Sprintf(
+					"%d requests by our own accounts used models with no catalog price (%v), so the cost of our own use is understated",
+					line.InternalUnpricedRequests, line.InternalUnpricedModels),
+				Action:  "add the models to setting/ratio_setting/unifyapi_catalog.go",
+				CostUSD: line.InternalCostUSD,
+			})
+		}
+
+		// Margin findings judge customers only; a line that only we used has
+		// no margin.
+		if line.internalOnly() || line.RevenueUSD < thresholds.MinRevenueUSD {
 			continue
 		}
 

@@ -160,6 +160,9 @@ func (h reconcileHandler) reconcilePeriod(ctx context.Context, start, end string
 			return nil, err
 		}
 
+		// UNIFYAPI-FORK: the columns are the customers' figures, so they still
+		// add up (revenue - cost = margin). What our own accounts cost is in
+		// ReportJSON's total, and the history list reads it from there.
 		snapshot := &model.ReconcileSnapshot{
 			GroupBy:        string(dimension),
 			PeriodStart:    start,
@@ -242,18 +245,22 @@ func GetReconcileSnapshots(c *gin.Context) {
 	// numbers and the findings, so the report body is dropped here. Fetch a
 	// single period through /api/pricing/reconcile when the detail is wanted.
 	type snapshotRow struct {
-		ID             int     `json:"id"`
-		GroupBy        string  `json:"group_by"`
-		PeriodStart    string  `json:"period_start"`
-		PeriodEnd      string  `json:"period_end"`
-		RevenueUSD     float64 `json:"revenue_usd"`
-		CostUSD        float64 `json:"cost_usd"`
-		MarginUSD      float64 `json:"margin_usd"`
-		MarginPct      float64 `json:"margin_pct"`
-		CriticalAlerts int     `json:"critical_alerts"`
-		WarningAlerts  int     `json:"warning_alerts"`
-		Alerts         any     `json:"alerts"`
-		CreatedAt      int64   `json:"created_at"`
+		ID          int     `json:"id"`
+		GroupBy     string  `json:"group_by"`
+		PeriodStart string  `json:"period_start"`
+		PeriodEnd   string  `json:"period_end"`
+		RevenueUSD  float64 `json:"revenue_usd"`
+		CostUSD     float64 `json:"cost_usd"`
+		MarginUSD   float64 `json:"margin_usd"`
+		MarginPct   float64 `json:"margin_pct"`
+		// UNIFYAPI-FORK: cost_usd + internal_cost_usd is what the suppliers
+		// charge for the period.
+		InternalCostUSD float64 `json:"internal_cost_usd"`
+		NetMarginUSD    float64 `json:"net_margin_usd"`
+		CriticalAlerts  int     `json:"critical_alerts"`
+		WarningAlerts   int     `json:"warning_alerts"`
+		Alerts          any     `json:"alerts"`
+		CreatedAt       int64   `json:"created_at"`
 	}
 
 	rows := make([]snapshotRow, 0, len(snapshots))
@@ -264,12 +271,24 @@ func GetReconcileSnapshots(c *gin.Context) {
 			// its totals, so a decode failure degrades rather than fails.
 			_ = common.Unmarshal([]byte(snapshot.AlertsJSON), &alerts)
 		}
+		// Absent, so zero, in a snapshot stored before our own use was
+		// separated: its cost_usd already includes it.
+		var stored struct {
+			Total struct {
+				InternalCostUSD float64 `json:"internal_cost_usd"`
+			} `json:"total"`
+		}
+		if snapshot.ReportJSON != "" {
+			_ = common.Unmarshal([]byte(snapshot.ReportJSON), &stored)
+		}
 		rows = append(rows, snapshotRow{
 			ID: snapshot.Id, GroupBy: snapshot.GroupBy,
 			PeriodStart: snapshot.PeriodStart, PeriodEnd: snapshot.PeriodEnd,
 			RevenueUSD: snapshot.RevenueUSD, CostUSD: snapshot.CostUSD,
 			MarginUSD: snapshot.MarginUSD, MarginPct: snapshot.MarginPct,
-			CriticalAlerts: snapshot.CriticalAlerts, WarningAlerts: snapshot.WarningAlerts,
+			InternalCostUSD: stored.Total.InternalCostUSD,
+			NetMarginUSD:    snapshot.MarginUSD - stored.Total.InternalCostUSD,
+			CriticalAlerts:  snapshot.CriticalAlerts, WarningAlerts: snapshot.WarningAlerts,
 			Alerts: alerts, CreatedAt: snapshot.CreatedAt,
 		})
 	}
