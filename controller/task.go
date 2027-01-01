@@ -82,6 +82,11 @@ func tasksToDto(tasks []*model.Task, fillUser bool) []*dto.TaskDto {
 				task.Username = user.Username
 			}
 		}
+		// UNIFYAPI-FORK: fillUser is the operator's list; the other is the customer's own.
+		if !fillUser {
+			result[i] = relay.TaskModel2UserDto(task)
+			continue
+		}
 		result[i] = relay.TaskModel2Dto(task)
 	}
 	return result

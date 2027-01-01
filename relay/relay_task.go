@@ -341,7 +341,7 @@ func sunoFetchRespBodyBuilder(c *gin.Context) (respBody []byte, taskResp *dto.Ta
 			return
 		}
 		for _, task := range taskModels {
-			tasks = append(tasks, TaskModel2Dto(task))
+			tasks = append(tasks, TaskModel2UserDto(task)) // UNIFYAPI-FORK
 		}
 	} else {
 		tasks = make([]any, 0)
@@ -369,7 +369,7 @@ func sunoFetchByIDRespBodyBuilder(c *gin.Context) (respBody []byte, taskResp *dt
 
 	respBody, err = common.Marshal(dto.TaskResponse[any]{
 		Code: "success",
-		Data: TaskModel2Dto(originTask),
+		Data: TaskModel2UserDto(originTask), // UNIFYAPI-FORK
 	})
 	return
 }
@@ -390,6 +390,11 @@ func videoFetchByIDRespBodyBuilder(c *gin.Context) (respBody []byte, taskResp *d
 		taskResp = service.TaskErrorWrapperLocal(errors.New("task_not_exist"), "task_not_exist", http.StatusBadRequest)
 		return
 	}
+
+	// UNIFYAPI-FORK: every answer below is built from the upstream's own body.
+	defer func() {
+		respBody = service.HideUpstreamInTaskBody(originTask, respBody, taskcommon.BuildProxyURL(originTask.TaskID))
+	}()
 
 	isOpenAIVideoAPI := strings.HasPrefix(c.Request.RequestURI, "/v1/videos/")
 
@@ -576,4 +581,19 @@ func TaskModel2Dto(task *model.Task) *dto.TaskDto {
 		Username:   task.Username,
 		Data:       task.Data,
 	}
+}
+
+// TaskModel2UserDto is TaskModel2Dto as the task's owner may see it.
+// UNIFYAPI-FORK
+func TaskModel2UserDto(task *model.Task) *dto.TaskDto {
+	full := TaskModel2Dto(task)
+	body, err := common.Marshal(full)
+	if err != nil {
+		return full
+	}
+	shown := &dto.TaskDto{}
+	if err := common.Unmarshal(service.HideUpstreamInTaskBody(task, body, taskcommon.BuildProxyURL(task.TaskID)), shown); err != nil {
+		return full
+	}
+	return shown
 }
