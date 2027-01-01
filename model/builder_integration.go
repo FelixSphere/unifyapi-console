@@ -513,7 +513,7 @@ func ReadBuilderWorkspace(link *BuilderIdentity, user *User, period string) (map
 		return nil, err
 	}
 	var rows []Log
-	if err := LOG_DB.Select("id", "created_at", "type", "model_name", "quota", "prompt_tokens", "completion_tokens", "use_time").Where("user_id = ? AND type IN ? AND created_at >= ?", user.Id, []int{LogTypeConsume, LogTypeError}, since).Order("id desc").Limit(100).Find(&rows).Error; err != nil {
+	if err := withoutRetriedAttempts(LOG_DB.Select("id", "created_at", "type", "model_name", "quota", "prompt_tokens", "completion_tokens", "use_time").Where("user_id = ? AND type IN ? AND created_at >= ?", user.Id, []int{LogTypeConsume, LogTypeError}, since)).Order("id desc").Limit(100).Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	var totals struct {
@@ -521,7 +521,7 @@ func ReadBuilderWorkspace(link *BuilderIdentity, user *User, period string) (map
 		InputTokens  int64 `json:"input_tokens"`
 		OutputTokens int64 `json:"output_tokens"`
 	}
-	if err := LOG_DB.Model(&Log{}).Select("count(*) AS requests, coalesce(sum(prompt_tokens),0) AS input_tokens, coalesce(sum(completion_tokens),0) AS output_tokens").Where("user_id = ? AND type IN ? AND created_at >= ?", user.Id, []int{LogTypeConsume, LogTypeError}, since).Scan(&totals).Error; err != nil {
+	if err := withoutRetriedAttempts(LOG_DB.Model(&Log{}).Select("count(*) AS requests, coalesce(sum(prompt_tokens),0) AS input_tokens, coalesce(sum(completion_tokens),0) AS output_tokens").Where("user_id = ? AND type IN ? AND created_at >= ?", user.Id, []int{LogTypeConsume, LogTypeError}, since)).Scan(&totals).Error; err != nil {
 		return nil, err
 	}
 	var monthly int64
